@@ -19,7 +19,7 @@ function defaultSettings() {
   return {
     version: 1,
     reportTitle: "تقرير المرور الليلي – أعطال الكهرباء",
-    preparedBy: "م/ أحمد ياسر",
+    preparedBy: "",
     defaultShift: "الوردية الليلية",
     sites: [],
     categories: [

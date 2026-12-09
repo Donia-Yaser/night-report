@@ -80,6 +80,8 @@ function modal({ title = "", html = "", msg = "", buttons, onOpen, onClose }) {
       const b = e.target.closest("[data-i]");
       if (!b) return;
       const def = btns[+b.dataset.i];
+      // onTap runs synchronously inside the tap (needed for navigator.share)
+      if (def.onTap) { def.onTap(); return; }
       if (onClose) {
         const ok = await onClose(def.value, bg);
         if (ok === false) return;
@@ -128,20 +130,31 @@ function downloadBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-function canShareFile(file) {
+const SHARE_FALLBACK = "تم حفظ الملف في التنزيلات. ابعته من واتساب: إرفاق ← مستند ← التنزيلات";
+
+// Share a ready File. Must be called directly from a tap handler, with no
+// awaits before it (Android requires the tap to still be "fresh").
+// Shares the file only: no text, title or url.
+function shareNow(file) {
+  let can = false;
   try {
-    return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+    can = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
   } catch (e) {
-    return false;
+    console.error("canShare threw:", e && e.name, e && e.message);
   }
-}
-async function shareFile(file, title) {
-  try {
-    await navigator.share({ files: [file], title });
-  } catch (e) {
-    if (e && e.name === "AbortError") return;
-    toast("تعذرت المشاركة، استخدم زر التحميل", 4000);
+  if (!can) {
+    console.warn("File sharing not supported here:", file.name, file.type, file.size);
+    toast(SHARE_FALLBACK, 7000);
+    return;
   }
+  navigator.share({ files: [file] }).then(
+    () => console.info("Shared:", file.name),
+    (e) => {
+      console.error("Share failed:", e && e.name, "-", e && e.message);
+      if (e && e.name === "AbortError") return; // he closed the share sheet
+      toast(SHARE_FALLBACK, 7000);
+    }
+  );
 }
 function fmtSize(bytes) {
   if (bytes < 1024 * 1024) return arNum(Math.max(1, Math.round(bytes / 1024))) + " ك.ب";
@@ -357,20 +370,21 @@ async function makePdf() {
 }
 function pdfReadySheet() {
   if (!lastPdf) return;
-  const file = new File([lastPdf.blob], lastPdf.name, { type: "application/pdf" });
-  const share = canShareFile(file);
+  // English name for sharing (Android/WhatsApp reject some non-ASCII names);
+  // the download keeps the Arabic name. The file is built now, so the tap
+  // on "مشاركة" calls navigator.share immediately.
+  const file = new File([lastPdf.blob], `night-report-${draft.date}.pdf`, { type: "application/pdf" });
   modal({
     html: `<div class="pdf-ready"><div class="big-ic">${ic("check")}</div>
       <h3>تم إنشاء ملف التقرير</h3>
       <div class="fname" dir="auto">${esc(lastPdf.name)}</div>
       <div class="small muted">الحجم: ${fmtSize(lastPdf.blob.size)} · تم تحميله في مجلد التنزيلات</div></div>`,
     buttons: [
-      ...(share ? [{ label: ic("share") + " مشاركة (واتساب…)", value: "share", cls: "primary big" }] : []),
-      { label: ic("download") + " تحميل مرة أخرى", value: "dl", cls: share ? "" : "primary big" },
+      { label: ic("share") + " مشاركة (واتساب…)", cls: "primary big", onTap: () => shareNow(file) },
+      { label: ic("download") + " تحميل مرة أخرى", value: "dl" },
       { label: "إغلاق", value: null, cls: "ghost" },
     ],
     onClose: async (v) => {
-      if (v === "share") { await shareFile(file, lastPdf.name); return false; }
       if (v === "dl") { downloadBlob(lastPdf.blob, lastPdf.name); return false; }
       return true;
     },
@@ -944,15 +958,16 @@ function backup() {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const name = `نسخة-احتياطية-تقرير-المرور-${isoDate(new Date())}.json`;
   downloadBlob(blob, name);
-  const file = new File([blob], name, { type: "application/json" });
+  // Android won't share .json files; the shared copy is plain text (same
+  // content, English name). "استرجاع نسخة" accepts both.
+  const file = new File([blob], `night-report-backup-${isoDate(new Date())}.txt`, { type: "text/plain" });
   modal({
     title: "تم حفظ النسخة الاحتياطية",
     msg: "تم تحميل الملف في مجلد التنزيلات. احتفظ به في مكان آمن (مثلاً أرسله لنفسك على واتساب).",
     buttons: [
-      ...(canShareFile(file) ? [{ label: ic("share") + " مشاركة الملف", value: "share", cls: "primary" }] : []),
+      { label: ic("share") + " مشاركة الملف", cls: "primary", onTap: () => shareNow(file) },
       { label: "إغلاق", value: null },
     ],
-    onClose: async (v) => { if (v === "share") { await shareFile(file, name); return false; } return true; },
   });
 }
 $("#inRestore").addEventListener("change", async (e) => {
