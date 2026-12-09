@@ -98,7 +98,7 @@ function buildModel(settings, draft) {
           num: f._num, catName: r.catName, catIcon: r.catIcon, title: r.title,
           urgency: f.urgency, status: f.status, time: f.time || "", note: f.note || "",
           photos: (f.photos || []).slice(), siteName: r.siteName,
-          // old drafts have no parts; names come from the saved list (renames apply)
+          // old drafts have no parts (or a separate unit: cleanParts joins it); names come from the saved list (renames apply)
           parts: cleanParts(f.parts).map((p) => {
             const list = settings.parts || [];
             // rows from the first 1.1.0 build have no partId: match by name
@@ -461,8 +461,8 @@ function fitRect(iw, ih, x, y, w, h) {
   return { x: x + (w - dw) / 2, y: y + (h - dh) / 2, w: dw, h: dh };
 }
 
-// One fault card, possibly split into several pieces (only between photo
-// rows, and only if the card is taller than a whole page).
+// One fault card, possibly split into several pieces (only between spare-part
+// rows or photo rows, and only if the card is taller than a whole page).
 function cardBlocks(site, f, isLastInSite, contHeader) {
   const pad = 14;
   const urg = URGENCY[f.urgency] || URGENCY.mid;
@@ -476,40 +476,46 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
   const noteLines = f.note ? wrap(f.note, 12.3, false, CW - 28 - 23) : [];
   const noteY = headH + 6;
   if (noteLines.length) headH = noteY + noteLines.length * 20 + 8;
-  // spare parts (part of the card head, so never separated from it)
-  const pt = f.parts.length ? partsMini(f.parts) : null;
-  const partsY = headH + (noteLines.length ? 2 : 8);
-  if (pt) headH = partsY + pt.h + 4;
 
-  const n = f.photos.length;
+  // the card's contents after its head: spare-part rows, then photo rows
+  const partRows = f.parts.map(partRowLayout);
   const g = photoGrid(f.photos);
-  const rows = [];
-  for (let r = 0; r < g.rows; r++) rows.push(f.photos.slice(r * g.cols, r * g.cols + g.cols));
+  const units = partRows.map((r) => ({ part: r }));
+  for (let r = 0; r < g.rows; r++) units.push({ photos: f.photos.slice(r * g.cols, r * g.cols + g.cols) });
 
   const contLabelH = 30;
+  const contTop = 10 + contLabelH - 8;
+  const partsGap = noteLines.length ? 2 : 8;
+  // height of a piece: {head, parts: [rows], rows: [photo rows]}
+  const pieceH = (pc) => {
+    let h = pc.head ? headH : contTop;
+    if (pc.parts.length) h += (pc.head ? partsGap : 0) + partsTableH(pc.parts, pc.head) + 4;
+    if (pc.rows.length) h += (pc.head || pc.parts.length ? 8 : 0) + pc.rows.length * g.h + (pc.rows.length - 1) * 6;
+    return h + 10;
+  };
   const avail = BOTTOM - TOP - contHeader().h - 4;
   const pieces = [];
-  let cur = { head: true, rows: [], h: headH + 10 };
-  rows.forEach((row) => {
-    const add = (cur.rows.length ? 6 : (cur.head ? 8 : 0)) + g.h;
-    if (cur.h + add > avail && (cur.rows.length || !cur.head)) {
+  let cur = { head: true, parts: [], rows: [] };
+  units.forEach((u) => {
+    const next = { ...cur, parts: u.part ? [...cur.parts, u.part] : cur.parts, rows: u.photos ? [...cur.rows, u.photos] : cur.rows };
+    // a piece always takes at least one unit, so a huge item can't loop forever
+    if (pieceH(next) > avail && (cur.parts.length || cur.rows.length)) {
       pieces.push(cur);
-      cur = { head: false, rows: [], h: 10 + contLabelH };
-    }
-    cur.rows.push(row);
-    cur.h += (cur.rows.length > 1 ? 6 : (cur.head ? 8 : 0)) + g.h;
+      cur = { head: false, parts: u.part ? [u.part] : [], rows: u.photos ? [u.photos] : [] };
+    } else cur = next;
   });
   pieces.push(cur);
 
   return pieces.map((pc, pi) => {
     const last = pi === pieces.length - 1;
     const round = last && isLastInSite;
+    const h = pieceH(pc);
     return {
-      h: pc.h, mt: 0, contHeader,
+      h, mt: 0, contHeader,
       draw(ctx, y, out) {
         // card frame: white, side + bottom borders
         if (round) {
-          const l = XL + 0.5, r = XR - 0.5, b = y + pc.h - 0.5, rad = 9;
+          const l = XL + 0.5, r = XR - 0.5, b = y + h - 0.5, rad = 9;
           rrect(ctx, l, y, r - l, b - y, [0, 0, rad, rad]);
           ctx.fillStyle = "#fff"; ctx.fill();
           ctx.beginPath(); // open path: sides + rounded bottom, no top edge
@@ -517,10 +523,10 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
           ctx.lineTo(r - rad, b); ctx.arcTo(r, b, r, b - rad, rad); ctx.lineTo(r, y);
           ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
         } else {
-          ctx.fillStyle = "#fff"; ctx.fillRect(XL, y, CW, pc.h);
-          vline(ctx, XL + 0.5, y, y + pc.h, COL.line);
-          vline(ctx, XR - 0.5, y, y + pc.h, COL.line);
-          hline(ctx, XL, XR, y + pc.h - 0.5, COL.line);
+          ctx.fillStyle = "#fff"; ctx.fillRect(XL, y, CW, h);
+          vline(ctx, XL + 0.5, y, y + h, COL.line);
+          vline(ctx, XR - 0.5, y, y + h, COL.line);
+          hline(ctx, XL, XR, y + h - 0.5, COL.line);
         }
         let cy = y;
         if (pc.head) {
@@ -556,14 +562,17 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
             ctx.fillStyle = COL.sky; ctx.fillRect(XR - pad - 3, ny, 3, nh);
             noteLines.forEach((l, i) => txt(ctx, l, XR - pad - 13, ny + 4 + 10 + i * 20, 12.3, COL.ink));
           }
-          if (pt) pt.draw(ctx, y + partsY);
           cy = y + headH;
         } else {
-          txt(ctx, `تابع صور العطل رقم ${arNum(f.num)}`, XR - pad, y + 10 + 12, 11.3, COL.mut);
-          cy = y + 10 + contLabelH - 8;
+          txt(ctx, `تابع العطل رقم ${arNum(f.num)}`, XR - pad, y + 10 + 12, 11.3, COL.mut);
+          cy = y + contTop;
+        }
+        if (pc.parts.length) {
+          cy += pc.head ? partsGap : 0;
+          cy += drawPartsTable(ctx, cy, pc.parts, pc.head, out) + 4;
         }
         pc.rows.forEach((row, ri) => {
-          cy += ri ? 6 : (pc.head ? 8 : 0);
+          cy += ri ? 6 : (pc.head || pc.parts.length ? 8 : 0);
           row.forEach((p, ci) => {
             const x = XR - pad - (ci + 1) * g.w - ci * g.gap;
             fillRR(ctx, x, cy, g.w, g.h, 7, COL.pale);
@@ -577,45 +586,68 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
 }
 
 // ---- spare parts inside a fault card ----
-function qtyText(p) {
-  return [p.qty, p.unit].filter(Boolean).join(" ");
-}
+// Columns: نوع القطعة · التوصيف · العدد · صورة (small whole thumbnails, not cropped).
 const PARTS_TITLE = "قطع الغيار";
-function partsMini(parts) {
+const PT = { size: 11.7, lh: 17, labH: 24, headH: 25, thumb: 54, tgap: 6, tcols: 2 };
+function partsCols() {
+  const W = CW - 28;
+  const photoW = PT.tcols * PT.thumb + (PT.tcols - 1) * PT.tgap + 16;
+  return [
+    { label: "نوع القطعة", w: 150 },
+    { label: "التوصيف", w: W - 150 - 110 - photoW },
+    { label: "العدد", w: 110 },
+    { label: "صورة", w: photoW },
+  ];
+}
+function partRowLayout(p) {
+  const cols = partsCols();
+  const cells = [p.name, p.details || "—", p.qty || "—"].map((t, i) => wrap(t, PT.size, i === 0, cols[i].w - 16));
+  const textH = Math.max(...cells.map((c) => c.length)) * PT.lh + 8;
+  const prow = Math.ceil(p.photos.length / PT.tcols);
+  const photoH = prow ? prow * PT.thumb + (prow - 1) * PT.tgap + 12 : 0;
+  return { p, cells, h: Math.max(25, textH, photoH) };
+}
+function partsTableH(rows, withLabel) {
+  return (withLabel ? PT.labH : 0) + PT.headH + rows.reduce((a, r) => a + r.h, 0);
+}
+// Draws the table (with its "قطع الغيار" label on the card's first piece); returns its height.
+function drawPartsTable(ctx, y, rows, withLabel, out) {
   const xr = XR - 14, xl = XL + 14, W = xr - xl;
-  const cols = [{ label: "القطعة", w: 160 }, { label: "التفاصيل", w: W - 160 - 110 }, { label: "الكمية", w: 110 }];
+  const cols = partsCols();
   const cx = (i) => xr - cols.slice(0, i).reduce((a, c) => a + c.w, 0);
-  const size = 11.7, lh = 17, labH = 24, headH = 25;
-  const rows = parts.map((p) => {
-    const cells = [p.name, p.details || "—", qtyText(p) || "—"].map((t, i) => wrap(t, size, i === 0, cols[i].w - 16));
-    const n = Math.max(...cells.map((c) => c.length));
-    return { cells, h: Math.max(25, n * lh + 8) };
+  const h = partsTableH(rows, withLabel);
+  if (withLabel) {
+    drawIcon(ctx, "gear", xr - 12, y + 5, 12, COL.blue);
+    txt(ctx, PARTS_TITLE, xr - 17, y + 11, 11.3, COL.blue, true);
+  }
+  const ty = y + (withLabel ? PT.labH : 0), th = h - (ty - y);
+  ctx.save();
+  rrect(ctx, xl, ty, W, th, 6);
+  ctx.clip();
+  ctx.fillStyle = "#fff"; ctx.fillRect(xl, ty, W, th);
+  ctx.fillStyle = COL.pale; ctx.fillRect(xl, ty, W, PT.headH);
+  ctx.restore();
+  cols.forEach((c, i) => txt(ctx, c.label, cx(i) - 8, ty + PT.headH / 2, 11, COL.navy, true));
+  let ry = ty + PT.headH;
+  rows.forEach((r) => {
+    hline(ctx, xl, xr, ry, COL.line);
+    r.cells.forEach((lines, i) => lines.forEach((l, k) =>
+      txt(ctx, l, cx(i) - 8, ry + 4 + PT.lh / 2 + k * PT.lh, PT.size, i === 0 ? COL.navy : COL.ink, i === 0, "right", autoDir(l))));
+    // photos, right to left, PT.tcols per line
+    r.p.photos.forEach((ph, k) => {
+      const col = k % PT.tcols, line = Math.floor(k / PT.tcols);
+      const x = cx(3) - 8 - (col + 1) * PT.thumb - col * PT.tgap;
+      const py = ry + 6 + line * (PT.thumb + PT.tgap);
+      fillRR(ctx, x, py, PT.thumb, PT.thumb, 4, COL.pale);
+      out.photos.push({ id: ph.id, iw: ph.w, ih: ph.h, x, y: py, w: PT.thumb, h: PT.thumb, r: 4 });
+    });
+    ry += r.h;
   });
-  const h = labH + headH + rows.reduce((a, r) => a + r.h, 0);
-  return {
-    h,
-    draw(ctx, y) {
-      drawIcon(ctx, "gear", xr - 12, y + 5, 12, COL.blue);
-      txt(ctx, PARTS_TITLE, xr - 17, y + 11, 11.3, COL.blue, true);
-      const ty = y + labH, th = h - labH;
-      ctx.save();
-      rrect(ctx, xl, ty, W, th, 6);
-      ctx.clip();
-      ctx.fillStyle = "#fff"; ctx.fillRect(xl, ty, W, th);
-      ctx.fillStyle = COL.pale; ctx.fillRect(xl, ty, W, headH);
-      ctx.restore();
-      cols.forEach((c, i) => txt(ctx, c.label, cx(i) - 8, ty + headH / 2, 11, COL.navy, true));
-      let ry = ty + headH;
-      rows.forEach((r) => {
-        hline(ctx, xl, xr, ry, COL.line);
-        r.cells.forEach((lines, i) => lines.forEach((l, k) =>
-          txt(ctx, l, cx(i) - 8, ry + 4 + lh / 2 + k * lh, size, i === 0 ? COL.navy : COL.ink, i === 0, "right", autoDir(l))));
-        ry += r.h;
-      });
-      rrect(ctx, xl + 0.5, ty + 0.5, W - 1, th - 1, 6);
-      ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
-    },
-  };
+  // column separators make the photo cell clear
+  for (let i = 1; i < cols.length; i++) vline(ctx, cx(i) + 0.5, ty + PT.headH, ty + th, COL.line);
+  rrect(ctx, xl + 0.5, ty + 0.5, W - 1, th - 1, 6);
+  ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
+  return h;
 }
 
 // ---- tables (follow-up, spare parts) ----
@@ -629,9 +661,9 @@ const TCOLS = [ // right to left
 const PCOLS = [
   { label: "#", w: 34 },
   { label: "الموقع", w: 176 },
-  { label: "القطعة", w: 150 },
-  { label: "التفاصيل", w: CW - 34 - 176 - 150 - 110 },
-  { label: "الكمية", w: 110 },
+  { label: "نوع القطعة", w: 150 },
+  { label: "التوصيف", w: CW - 34 - 176 - 150 - 110 },
+  { label: "العدد", w: 110 },
 ];
 function colX(i, cols = TCOLS) { // right edge of column i
   let x = XR;
@@ -685,7 +717,7 @@ function tableRowBlock(f, idx, head) {
   };
 }
 function partRowBlock(p, idx, head) {
-  const cells = [arNum(p.num), p.siteName, p.name, p.details || "—", qtyText(p) || "—"]
+  const cells = [arNum(p.num), p.siteName, p.name, p.details || "—", p.qty || "—"]
     .map((t, i) => wrap(t, 12, i === 2, PCOLS[i].w - 16));
   const h = Math.max(36, Math.max(...cells.map((c) => c.length)) * 19 + 14);
   return {

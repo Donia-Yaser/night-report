@@ -149,11 +149,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .part-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-weight: 700; color: var(--blue); }
 .part-head .icon-btn { width: 42px; height: 42px; }
 .part-row .field { margin-bottom: 10px; }
-.part-row .row2 .field { margin-bottom: 0; }
+.part-row .pf-photo { margin-bottom: 0; }
+.part-row .photo-btns .btn { background: #fff; }
+.part-row .thumbs { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
 .parts-empty { background: #fff; border: 1.5px dashed var(--line); border-radius: 12px; padding: 12px; color: var(--mut); font-size: 14.5px; }
 .pf-name .inline-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
-.det-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
-.det-chips .choice { min-height: 40px; font-size: 14px; font-weight: 400; padding: 6px 12px; border-width: 1.5px; }
 .inline-link { background: none; border: 0; color: var(--blue); font-weight: 700; padding: 6px 0; cursor: pointer; text-decoration: underline; font-size: 14.5px; }
 
 /* settings */
