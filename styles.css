@@ -67,7 +67,7 @@ main { max-width: 760px; margin: 0 auto; }
 /* form fields */
 .field { display: block; margin-bottom: 14px; }
 .field > span, .lbl { display: block; font-weight: 700; color: var(--navy); margin-bottom: 6px; font-size: 15px; }
-.lbl .opt { font-weight: 400; color: var(--mut); font-size: 13px; }
+.lbl .opt, .field > span .opt { font-weight: 400; color: var(--mut); font-size: 13px; }
 input[type=text], input[type=date], input[type=time], input[type=number], select, textarea {
   width: 100%; min-height: 50px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff;
   padding: 10px 12px; font-size: 16px; outline: none;
@@ -144,6 +144,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .photo-status { color: var(--blue); font-size: 14px; margin-top: 8px; }
 
 .breaker-box { background: var(--pale); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 14px; }
+.lbl .ic { color: var(--blue); }
+.part-row { background: var(--pale); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; margin-bottom: 10px; }
+.part-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-weight: 700; color: var(--blue); }
+.part-head .icon-btn { width: 42px; height: 42px; }
+.part-row .field { margin-bottom: 10px; }
+.part-row .row2 .field { margin-bottom: 0; }
 .inline-link { background: none; border: 0; color: var(--blue); font-weight: 700; padding: 6px 0; cursor: pointer; text-decoration: underline; font-size: 14.5px; }
 
 /* settings */

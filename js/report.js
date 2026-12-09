@@ -98,6 +98,7 @@ function buildModel(settings, draft) {
           num: f._num, catName: r.catName, catIcon: r.catIcon, title: r.title,
           urgency: f.urgency, status: f.status, time: f.time || "", note: f.note || "",
           photos: (f.photos || []).slice(), siteName: r.siteName,
+          parts: cleanParts(f.parts), // old drafts have no parts
         };
       }),
     };
@@ -128,6 +129,7 @@ function buildModel(settings, draft) {
     urgent: all.filter((f) => f.urgency === "high").length,
     fixed: all.filter((f) => f.status === "done").length,
     followUps: all.filter((f) => f.status !== "done"),
+    parts: all.flatMap((f) => f.parts.map((p) => ({ ...p, num: f.num, siteName: f.siteName }))),
   };
 }
 
@@ -176,6 +178,12 @@ function txt(ctx, s, x, cy, size, color, bold = false, align = "right", dir = "r
   ctx.textAlign = align;
   ctx.textBaseline = "middle";
   ctx.fillText(s, x, cy + size * BASE_ADJ);
+}
+// Like HTML dir="auto": text whose first letter is Latin (e.g. "250 A · 3P")
+// is laid out left-to-right, otherwise right-to-left. Still right-aligned.
+function autoDir(s) {
+  const m = String(s).match(/[A-Za-z֐-ࣿ]/);
+  return m && /[A-Za-z]/.test(m[0]) ? "ltr" : "rtl";
 }
 function wrap(text, size, bold, maxW) {
   const words = String(text).split(/\s+/).filter(Boolean);
@@ -462,6 +470,10 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
   const noteLines = f.note ? wrap(f.note, 12.3, false, CW - 28 - 23) : [];
   const noteY = headH + 6;
   if (noteLines.length) headH = noteY + noteLines.length * 20 + 8;
+  // spare parts (part of the card head, so never separated from it)
+  const pt = f.parts.length ? partsMini(f.parts) : null;
+  const partsY = headH + (noteLines.length ? 2 : 8);
+  if (pt) headH = partsY + pt.h + 4;
 
   const n = f.photos.length;
   const g = photoGrid(f.photos);
@@ -538,6 +550,7 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
             ctx.fillStyle = COL.sky; ctx.fillRect(XR - pad - 3, ny, 3, nh);
             noteLines.forEach((l, i) => txt(ctx, l, XR - pad - 13, ny + 4 + 10 + i * 20, 12.3, COL.ink));
           }
+          if (pt) pt.draw(ctx, y + partsY);
           cy = y + headH;
         } else {
           txt(ctx, `تابع صور العطل رقم ${arNum(f.num)}`, XR - pad, y + 10 + 12, 11.3, COL.mut);
@@ -557,7 +570,49 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
   });
 }
 
-// ---- follow-up table ----
+// ---- spare parts inside a fault card ----
+function qtyText(p) {
+  return [p.qty, p.unit].filter(Boolean).join(" ");
+}
+const PARTS_TITLE = "قطع الغيار";
+function partsMini(parts) {
+  const xr = XR - 14, xl = XL + 14, W = xr - xl;
+  const cols = [{ label: "القطعة", w: 160 }, { label: "التفاصيل", w: W - 160 - 110 }, { label: "الكمية", w: 110 }];
+  const cx = (i) => xr - cols.slice(0, i).reduce((a, c) => a + c.w, 0);
+  const size = 11.7, lh = 17, labH = 24, headH = 25;
+  const rows = parts.map((p) => {
+    const cells = [p.name, p.details || "—", qtyText(p) || "—"].map((t, i) => wrap(t, size, i === 0, cols[i].w - 16));
+    const n = Math.max(...cells.map((c) => c.length));
+    return { cells, h: Math.max(25, n * lh + 8) };
+  });
+  const h = labH + headH + rows.reduce((a, r) => a + r.h, 0);
+  return {
+    h,
+    draw(ctx, y) {
+      drawIcon(ctx, "gear", xr - 12, y + 5, 12, COL.blue);
+      txt(ctx, PARTS_TITLE, xr - 17, y + 11, 11.3, COL.blue, true);
+      const ty = y + labH, th = h - labH;
+      ctx.save();
+      rrect(ctx, xl, ty, W, th, 6);
+      ctx.clip();
+      ctx.fillStyle = "#fff"; ctx.fillRect(xl, ty, W, th);
+      ctx.fillStyle = COL.pale; ctx.fillRect(xl, ty, W, headH);
+      ctx.restore();
+      cols.forEach((c, i) => txt(ctx, c.label, cx(i) - 8, ty + headH / 2, 11, COL.navy, true));
+      let ry = ty + headH;
+      rows.forEach((r) => {
+        hline(ctx, xl, xr, ry, COL.line);
+        r.cells.forEach((lines, i) => lines.forEach((l, k) =>
+          txt(ctx, l, cx(i) - 8, ry + 4 + lh / 2 + k * lh, size, i === 0 ? COL.navy : COL.ink, i === 0, "right", autoDir(l))));
+        ry += r.h;
+      });
+      rrect(ctx, xl + 0.5, ty + 0.5, W - 1, th - 1, 6);
+      ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
+    },
+  };
+}
+
+// ---- tables (follow-up, spare parts) ----
 const TCOLS = [ // right to left
   { key: "num", label: "#", w: 34 },
   { key: "site", label: "الموقع", w: 176 },
@@ -565,9 +620,16 @@ const TCOLS = [ // right to left
   { key: "urgency", label: "الأولوية", w: 86 },
   { key: "status", label: "الحالة", w: 118 },
 ];
-function colX(i) { // right edge of column i
+const PCOLS = [
+  { label: "#", w: 34 },
+  { label: "الموقع", w: 176 },
+  { label: "القطعة", w: 150 },
+  { label: "التفاصيل", w: CW - 34 - 176 - 150 - 110 },
+  { label: "الكمية", w: 110 },
+];
+function colX(i, cols = TCOLS) { // right edge of column i
   let x = XR;
-  for (let k = 0; k < i; k++) x -= TCOLS[k].w;
+  for (let k = 0; k < i; k++) x -= cols[k].w;
   return x;
 }
 function h2Block(text, icon) {
@@ -579,14 +641,23 @@ function h2Block(text, icon) {
     },
   };
 }
-function tableHeadBlock() {
-  return {
-    h: 32, mt: 0, keepWithNext: true,
+function drawTableHead(ctx, y, cols) {
+  ctx.fillStyle = COL.navy; ctx.fillRect(XL, y, CW, 32);
+  cols.forEach((c, i) => txt(ctx, c.label, colX(i, cols) - 8, y + 16, 12, "#fff", true));
+}
+function tableHeadBlock(cols = TCOLS) {
+  return { h: 32, mt: 0, keepWithNext: true, draw(ctx, y) { drawTableHead(ctx, y, cols); } };
+}
+// At the top of a new page: "<title> (تابع)" + the header row again.
+function tableContBlock(title, icon, cols) {
+  return () => ({
+    h: 30 + 32, mt: 0,
     draw(ctx, y) {
-      ctx.fillStyle = COL.navy; ctx.fillRect(XL, y, CW, 32);
-      TCOLS.forEach((c, i) => txt(ctx, c.label, colX(i) - 8, y + 16, 12, "#fff", true));
+      drawIcon(ctx, icon, XR - 15, y + 7.5, 15, COL.blue);
+      txt(ctx, title + " (تابع)", XR - 23, y + 15, 14, COL.navy, true);
+      drawTableHead(ctx, y + 30, cols);
     },
-  };
+  });
 }
 function tableRowBlock(f, idx, head) {
   const siteL = wrap(f.siteName, 12, false, TCOLS[1].w - 16);
@@ -604,6 +675,21 @@ function tableRowBlock(f, idx, head) {
       titleL.forEach((l, i) => txt(ctx, l, colX(2) - 8, t0 + i * 19, 12, COL.ink));
       drawTag(ctx, URGENCY[f.urgency] || URGENCY.mid, colX(3) - 8, y + h / 2);
       drawTag(ctx, STATUS[f.status] || STATUS.open, colX(4) - 8, y + h / 2);
+    },
+  };
+}
+function partRowBlock(p, idx, head) {
+  const cells = [arNum(p.num), p.siteName, p.name, p.details || "—", qtyText(p) || "—"]
+    .map((t, i) => wrap(t, 12, i === 2, PCOLS[i].w - 16));
+  const h = Math.max(36, Math.max(...cells.map((c) => c.length)) * 19 + 14);
+  return {
+    h, mt: 0, contHeader: head,
+    draw(ctx, y) {
+      if (idx % 2 === 1) { ctx.fillStyle = COL.zebra; ctx.fillRect(XL, y, CW, h); }
+      hline(ctx, XL, XR, y + h - 0.5, COL.line);
+      const t0 = y + 7 + 9.5;
+      cells.forEach((lines, i) => lines.forEach((l, k) =>
+        txt(ctx, l, colX(i, PCOLS) - 8, t0 + k * 19, 12, i === 2 ? COL.navy : COL.ink, i === 2, "right", i ? autoDir(l) : "rtl")));
     },
   };
 }
@@ -638,7 +724,14 @@ function buildBlocks(m) {
   if (m.followUps.length) {
     blocks.push(h2Block("مطلوب متابعة", "clipboard"));
     blocks.push(tableHeadBlock());
-    m.followUps.forEach((f, i) => blocks.push(tableRowBlock(f, i, tableHeadBlock)));
+    const cont = tableContBlock("مطلوب متابعة", "clipboard", TCOLS);
+    m.followUps.forEach((f, i) => blocks.push(tableRowBlock(f, i, cont)));
+  }
+  if (m.parts.length) {
+    blocks.push(h2Block("قطع الغيار المطلوبة", "gear"));
+    blocks.push(tableHeadBlock(PCOLS));
+    const cont = tableContBlock("قطع الغيار المطلوبة", "gear", PCOLS);
+    m.parts.forEach((p, i) => blocks.push(partRowBlock(p, i, cont)));
   }
   blocks.push(signBlock(m));
   return blocks;

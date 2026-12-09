@@ -33,8 +33,26 @@ function defaultSettings() {
     ],
     breakerTypes: ["MCB (Miniature)", "MCCB", "RCCB / Earth Leakage", "RCBO", "ACB", "Isolator"],
     breakerRatings: ["10", "16", "20", "25", "32", "40", "50", "63", "80", "100", "125", "160", "200", "250", "320", "400"],
+    // spare parts typed before (newest first), used as suggestions: [{name, details, unit}]
+    partMemory: [],
     demo: false,
   };
+}
+
+const PART_UNITS = ["متر", "قطعة", "عدد", "لفة", "طقم", "علبة", "كجم"];
+const PART_MEMORY_MAX = 300;
+// Arabic-Indic digits → Latin (quantities are shown like other technical values)
+function latinDigits(v) {
+  return String(v ?? "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g, ".");
+}
+// Clean a fault's spare-parts list: trimmed, rows without a name dropped.
+function cleanParts(parts) {
+  return (Array.isArray(parts) ? parts : []).map((p) => ({
+    name: String((p && p.name) || "").trim(),
+    details: String((p && p.details) || "").trim(),
+    qty: latinDigits((p && p.qty) || "").trim(),
+    unit: String((p && p.unit) || "").trim(),
+  })).filter((p) => p.name);
 }
 
 // Make sure a loaded/restored settings object has every field we need.
@@ -58,6 +76,9 @@ function normalizeSettings(s) {
   })) : d.categories;
   out.breakerTypes = Array.isArray(out.breakerTypes) ? out.breakerTypes.map(String) : d.breakerTypes;
   out.breakerRatings = Array.isArray(out.breakerRatings) ? out.breakerRatings.map(String) : d.breakerRatings;
+  out.partMemory = Array.isArray(out.partMemory) ? out.partMemory.filter((p) => p && typeof p.name === "string" && p.name.trim()).map((p) => ({
+    name: p.name.trim(), details: str(p.details, "").trim(), unit: str(p.unit, "").trim(),
+  })).slice(0, PART_MEMORY_MAX) : [];
   out.demo = !!out.demo;
   return out;
 }

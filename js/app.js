@@ -205,7 +205,8 @@ function renderHome() {
                 <span class="f-name">${esc(r.title)}</span>
                 <span class="f-meta">${tagHtml(URGENCY[f.urgency] || URGENCY.mid)}${tagHtml(STATUS[f.status] || STATUS.open)}
                   <span class="m">${ic("clock")}<span class="lat">${esc(f.time)}</span></span>
-                  <span class="m">${ic("camera")}${arNum((f.photos || []).length)}</span></span>
+                  <span class="m">${ic("camera")}${arNum((f.photos || []).length)}</span>
+                  ${(f.parts || []).length ? `<span class="m">${ic("gear")}قطع غيار ${arNum(f.parts.length)}</span>` : ""}</span>
               </span>
             </button>
             <button class="icon-btn danger" data-act="del" aria-label="حذف">${ic("trash")}</button>
@@ -393,6 +394,8 @@ function startForm(f) {
       breakerType: f.breakerType || "", rating: f.rating || "", place: f.place || "",
       urgency: f.urgency, status: f.status, time: f.time || nowTime(), note: f.note || "",
       photos: (f.photos || []).slice(), added: [], removed: [], dirty: false,
+      parts: (f.parts || []).map((p) => ({ name: p.name || "", details: p.details || "", qty: p.qty || "", unit: p.unit || "" })),
+      showParts: false,
       snap: { siteName: f.siteName, catName: f.catName, faultName: f.faultName },
     };
   } else {
@@ -400,6 +403,7 @@ function startForm(f) {
     form = {
       id: null, siteId: siteById(site) ? site : "", catId: "", faultId: "", otherText: "", breakerType: "", rating: "",
       place: "", urgency: "", status: "", time: nowTime(), note: "", photos: [], added: [], removed: [], dirty: false, snap: {},
+      parts: [], showParts: false,
     };
   }
   openScreen("form");
@@ -424,9 +428,70 @@ function options(list, selected, placeholder, extra = "") {
     list.map((o) => `<option value="${esc(o.id)}" ${o.id === selected ? "selected" : ""}>${esc(o.name)}</option>`).join("") + extra;
 }
 
+// ---- spare parts in the form ----
+const MAX_PARTS = 20;
+const emptyPart = () => ({ name: "", details: "", qty: "", unit: "" });
+const partHasData = (p) => !!(String(p.name).trim() || String(p.details).trim() || String(p.qty).trim() || String(p.unit).trim());
+function partsVisible() {
+  return form.status === "parts" || form.showParts || form.parts.some(partHasData);
+}
+function uniqList(list) {
+  const seen = new Set();
+  return list.filter((v) => v && !seen.has(v) && seen.add(v));
+}
+const dlOptions = (arr) => arr.map((v) => `<option value="${esc(v)}"></option>`).join("");
+function partNameOptions() {
+  return uniqList(settings.partMemory.map((p) => p.name));
+}
+// details/units typed before with this part name come first
+function partDetailOptions(name) {
+  const n = String(name).trim(), mem = settings.partMemory;
+  return uniqList([...mem.filter((p) => p.name === n).map((p) => p.details), ...mem.map((p) => p.details)]);
+}
+function partUnitOptions(name) {
+  const n = String(name).trim(), mem = settings.partMemory;
+  return uniqList([...mem.filter((p) => p.name === n).map((p) => p.unit), ...PART_UNITS, ...mem.map((p) => p.unit)]);
+}
+function partRowHtml(p, i) {
+  return `<div class="part-row" data-i="${i}">
+    <div class="part-head"><span>القطعة ${arNum(i + 1)}</span>
+      <button type="button" class="icon-btn danger" data-act="pdel" aria-label="حذف القطعة">${ic("trash")}</button></div>
+    <label class="field pf-name"><span>القطعة</span>
+      <input type="text" dir="auto" data-k="name" list="dlPN" maxlength="60" autocomplete="off" value="${esc(p.name)}" placeholder="مثال: كابل"></label>
+    <label class="field"><span>التفاصيل <span class="opt">(اختياري)</span></span>
+      <input type="text" dir="auto" data-k="details" list="dlPD${i}" maxlength="100" autocomplete="off" value="${esc(p.details)}" placeholder="مثال: 4×16 مم² نحاس XLPE"></label>
+    <div class="row2">
+      <label class="field"><span>الكمية <span class="opt">(اختياري)</span></span>
+        <input type="text" dir="auto" data-k="qty" inputmode="decimal" maxlength="10" autocomplete="off" value="${esc(p.qty)}" placeholder="25"></label>
+      <label class="field"><span>الوحدة</span>
+        <input type="text" dir="auto" data-k="unit" list="dlPU${i}" maxlength="20" autocomplete="off" value="${esc(p.unit)}" placeholder="متر"></label>
+    </div>
+    <datalist id="dlPD${i}">${dlOptions(partDetailOptions(p.name))}</datalist>
+    <datalist id="dlPU${i}">${dlOptions(partUnitOptions(p.name))}</datalist>
+  </div>`;
+}
+function rememberParts(parts) {
+  if (!parts.length) return;
+  const key = (p) => p.name + "\u0001" + p.details + "\u0001" + p.unit;
+  const fresh = [];
+  const keys = new Set();
+  parts.forEach((p) => { const k = key(p); if (!keys.has(k)) { keys.add(k); fresh.push({ name: p.name, details: p.details, unit: p.unit }); } });
+  settings.partMemory = [...fresh, ...settings.partMemory.filter((p) => !keys.has(key(p)))].slice(0, PART_MEMORY_MAX);
+  saveSettings();
+}
+function focusPart(i) {
+  const inp = $(`.part-row[data-i="${i}"] [data-k="name"]`);
+  if (!inp) return;
+  inp.focus();
+  inp.scrollIntoView({ block: "center" });
+}
+
 function renderForm() {
   const el = $("#scr-form");
   if (!form) { el.innerHTML = ""; return; }
+  if (!Array.isArray(form.parts)) form.parts = []; // form restored from an older version
+  const showParts = partsVisible();
+  if (showParts && !form.parts.length) form.parts.push(emptyPart());
   const site = siteById(form.siteId);
   const cats = allowedCats(site);
   const cat = catById(form.catId);
@@ -474,7 +539,15 @@ function renderForm() {
       <div class="choices c3" id="fUrg">${["high", "mid", "low"].map((k) => choice("urgency", k, URGENCY[k])).join("")}</div>
       <div class="lbl" style="margin-top:14px">الحالة</div>
       <div class="choices c2" id="fStat">${["done", "open", "parts", "rep"].map((k) => choice("status", k, STATUS[k])).join("")}</div>
+      ${showParts ? "" : `<button type="button" class="inline-link" id="fShowParts" style="margin-top:8px">${ic("plus")} قطع غيار</button>`}
     </div>
+
+    ${showParts ? `<div class="card" id="fPartsCard">
+      <div class="lbl">${ic("gear")} قطع الغيار</div>
+      <div id="fParts">${form.parts.map(partRowHtml).join("")}</div>
+      ${form.parts.length < MAX_PARTS ? `<button type="button" class="btn block" id="fPartAdd">${ic("plus")} إضافة قطعة</button>` : ""}
+      <datalist id="dlPN">${dlOptions(partNameOptions())}</datalist>
+    </div>` : ""}
 
     <div class="card">
       <label class="field"><span>الوقت</span><input type="time" id="fTime" value="${esc(form.time)}"></label>
@@ -521,10 +594,63 @@ function renderForm() {
   el.querySelectorAll(".choice[data-g]").forEach((b) => b.addEventListener("click", () => {
     const g = b.dataset.g;
     const v = form[g] === b.dataset.v && (g === "breakerType" || g === "rating") ? "" : b.dataset.v;
+    const partsBefore = partsVisible();
     set(g, v);
     el.querySelectorAll(`.choice[data-g="${g}"]`).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === form[g])));
     b.closest(".choices").classList.remove("err");
+    if (partsVisible() !== partsBefore) renderForm(); // "يحتاج قطع غيار" opens the spare-parts section
   }));
+  const showP = $("#fShowParts");
+  if (showP) showP.addEventListener("click", () => {
+    form.showParts = true;
+    renderForm();
+    focusPart(0);
+  });
+  const pw = $("#fParts");
+  if (pw) {
+    pw.addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-k]");
+      if (!inp) return;
+      const i = +inp.closest(".part-row").dataset.i;
+      form.parts[i][inp.dataset.k] = inp.value;
+      form.dirty = true;
+      persistEditing();
+      inp.closest(".field").classList.remove("err");
+      if (inp.dataset.k === "name") {
+        $(`#dlPD${i}`).innerHTML = dlOptions(partDetailOptions(inp.value));
+        $(`#dlPU${i}`).innerHTML = dlOptions(partUnitOptions(inp.value));
+      }
+    });
+    // a remembered part name fills in its usual unit, if the unit is still empty
+    pw.addEventListener("change", (e) => {
+      const inp = e.target.closest('[data-k="name"]');
+      if (!inp) return;
+      const i = +inp.closest(".part-row").dataset.i;
+      const p = form.parts[i];
+      if (p.unit.trim()) return;
+      const m = settings.partMemory.find((x) => x.name === inp.value.trim() && x.unit);
+      if (!m) return;
+      p.unit = m.unit;
+      $(`.part-row[data-i="${i}"] [data-k="unit"]`).value = m.unit;
+      persistEditing();
+    });
+    pw.addEventListener("click", (e) => {
+      const b = e.target.closest('[data-act="pdel"]');
+      if (!b) return;
+      form.parts.splice(+b.closest(".part-row").dataset.i, 1);
+      form.dirty = true;
+      persistEditing(true);
+      renderForm();
+    });
+  }
+  const pAdd = $("#fPartAdd");
+  if (pAdd) pAdd.addEventListener("click", () => {
+    form.parts.push(emptyPart());
+    form.dirty = true;
+    persistEditing(true);
+    renderForm();
+    focusPart(form.parts.length - 1);
+  });
   $("#fAddSite").addEventListener("click", async () => {
     const s = await editSite(null);
     if (s) { set("siteId", s.id); renderForm(); }
@@ -597,6 +723,13 @@ async function saveForm() {
   if (!form.urgency) { errs.push("الأولوية"); mark("#fUrg"); }
   if (!form.status) { errs.push("الحالة"); mark("#fStat"); }
   if (errs.length) { toast("اختر: " + errs.join("، "), 3500); return; }
+  const noName = (form.parts || []).map((p, i) => (!String(p.name).trim() && partHasData(p) ? i : -1)).filter((i) => i >= 0);
+  if (noName.length) {
+    noName.forEach((i) => mark(`.part-row[data-i="${i}"] .pf-name`));
+    focusPart(noName[0]);
+    toast("اكتب اسم القطعة، أو احذف السطر", 3500);
+    return;
+  }
 
   const site = siteById(form.siteId);
   const cat = catById(form.catId);
@@ -611,8 +744,9 @@ async function saveForm() {
     otherText: form.faultId === "other" ? form.otherText.trim() : "",
     isBreaker, breakerType: isBreaker ? form.breakerType : "", rating: isBreaker ? form.rating : "",
     place: form.place.trim(), urgency: form.urgency, status: form.status, time: form.time, note: form.note.trim(),
-    photos: form.photos.slice(), createdAt: old ? old.createdAt : Date.now(),
+    photos: form.photos.slice(), parts: cleanParts(form.parts), createdAt: old ? old.createdAt : Date.now(),
   };
+  rememberParts(f.parts);
   if (old) draft.faults[draft.faults.indexOf(old)] = f;
   else draft.faults.push(f);
   const removed = form.removed.slice();
@@ -679,6 +813,12 @@ function renderSettings() {
       <h2 class="sec-title" style="margin-top:16px">${ic("bolt")} قدرات القواطع (A)</h2>
       <div class="chiplist" id="sRates">${settings.breakerRatings.map((t, i) => `<span class="chip"><span class="lat">${esc(t)} A</span><button data-i="${i}" aria-label="حذف">${ic("close")}</button></span>`).join("")}</div>
       <div class="add-row"><input type="number" inputmode="numeric" id="sRateIn" placeholder="مثال: 630"><button class="btn" id="sRateAdd">${ic("plus")} إضافة</button></div>
+    </div>
+
+    <div class="card">
+      <h2 class="sec-title">${ic("gear")} قطع الغيار المحفوظة</h2>
+      <div class="note-line">تُحفظ تلقائياً عند حفظ عطل فيه قطع غيار، وتظهر كاقتراحات أثناء الكتابة. احذف أي اسم لا تحتاجه.</div>
+      <div class="chiplist" id="sParts">${partNameOptions().map((n) => `<span class="chip"><span>${esc(n)}</span><button data-name="${esc(n)}" aria-label="حذف">${ic("close")}</button></span>`).join("") || `<span class="note-line">لا توجد قطع محفوظة بعد.</span>`}</div>
     </div>
 
     <div class="card">
@@ -773,6 +913,13 @@ function renderSettings() {
   listEditor("breakerRatings", "#sRates", "#sRateIn", "#sRateAdd", (v) => {
     const n = String(v).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).trim();
     return /^\d+(\.\d+)?$/.test(n) ? n : "";
+  });
+
+  $("#sParts").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-name]");
+    if (!b) return;
+    settings.partMemory = settings.partMemory.filter((p) => p.name !== b.dataset.name);
+    saveSettings(); renderSettings();
   });
 
   $("#sBackup").addEventListener("click", backup);
