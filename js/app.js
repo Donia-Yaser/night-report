@@ -5,7 +5,6 @@ let draft = null;
 let screen = "home";
 let form = null; // fault being added/edited
 let busy = false;
-let lastPdf = null; // { blob, name }
 const thumbUrls = new Map();
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -80,8 +79,6 @@ function modal({ title = "", html = "", msg = "", buttons, onOpen, onClose }) {
       const b = e.target.closest("[data-i]");
       if (!b) return;
       const def = btns[+b.dataset.i];
-      // onTap runs synchronously inside the tap (needed for navigator.share)
-      if (def.onTap) { def.onTap(); return; }
       if (onClose) {
         const ok = await onClose(def.value, bg);
         if (ok === false) return;
@@ -129,36 +126,6 @@ function downloadBlob(blob, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-const SHARE_FALLBACK = "تم حفظ الملف في التنزيلات. ابعته من واتساب: إرفاق ← مستند ← التنزيلات";
-
-// Share a ready File. Must be called directly from a tap handler, with no
-// awaits before it (Android requires the tap to still be "fresh").
-// Shares the file only: no text, title or url.
-function shareNow(file) {
-  let can = false;
-  try {
-    can = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
-  } catch (e) {
-    console.error("canShare threw:", e && e.name, e && e.message);
-  }
-  if (!can) {
-    console.warn("File sharing not supported here:", file.name, file.type, file.size);
-    toast(SHARE_FALLBACK, 7000);
-    return;
-  }
-  navigator.share({ files: [file] }).then(
-    () => console.info("Shared:", file.name),
-    (e) => {
-      console.error("Share failed:", e && e.name, "-", e && e.message);
-      if (e && e.name === "AbortError") return; // he closed the share sheet
-      toast(SHARE_FALLBACK, 7000);
-    }
-  );
-}
-function fmtSize(bytes) {
-  if (bytes < 1024 * 1024) return arNum(Math.max(1, Math.round(bytes / 1024))) + " ك.ب";
-  return arNum((bytes / 1048576).toFixed(1)).replace(".", "٫") + " م.ب";
 }
 
 // ---------------- navigation ----------------
@@ -335,7 +302,6 @@ async function newReport() {
   await DB.clearPhotos();
   draft = newDraft(settings);
   await saveDraft(false);
-  lastPdf = null;
   renderHome();
   toast("تم بدء تقرير جديد");
 }
@@ -353,12 +319,12 @@ async function makePdf() {
     const model = buildModel(settings, draft);
     const blob = await renderPdf(model, (i, n) => showBusy(`جارٍ إنشاء الصفحة ${arNum(i)} من ${arNum(n)}`, (i - 0.5) / n));
     showBusy("اكتمل ✓", 1);
-    lastPdf = { blob, name: pdfName() };
+    const name = pdfName();
     draft.pdfAt = Date.now();
     await saveDraft(false);
     hideBusy();
-    downloadBlob(blob, lastPdf.name);
-    pdfReadySheet();
+    downloadBlob(blob, name);
+    toast("تم حفظ التقرير في التنزيلات ✓", 4000);
   } catch (e) {
     console.error(e);
     hideBusy();
@@ -368,29 +334,6 @@ async function makePdf() {
     setBusyButtons();
   }
 }
-function pdfReadySheet() {
-  if (!lastPdf) return;
-  // English name for sharing (Android/WhatsApp reject some non-ASCII names);
-  // the download keeps the Arabic name. The file is built now, so the tap
-  // on "مشاركة" calls navigator.share immediately.
-  const file = new File([lastPdf.blob], `night-report-${draft.date}.pdf`, { type: "application/pdf" });
-  modal({
-    html: `<div class="pdf-ready"><div class="big-ic">${ic("check")}</div>
-      <h3>تم إنشاء ملف التقرير</h3>
-      <div class="fname" dir="auto">${esc(lastPdf.name)}</div>
-      <div class="small muted">الحجم: ${fmtSize(lastPdf.blob.size)} · تم تحميله في مجلد التنزيلات</div></div>`,
-    buttons: [
-      { label: ic("share") + " مشاركة (واتساب…)", cls: "primary big", onTap: () => shareNow(file) },
-      { label: ic("download") + " تحميل مرة أخرى", value: "dl" },
-      { label: "إغلاق", value: null, cls: "ghost" },
-    ],
-    onClose: async (v) => {
-      if (v === "dl") { downloadBlob(lastPdf.blob, lastPdf.name); return false; }
-      return true;
-    },
-  });
-}
-
 let previewUrls = [];
 async function openPreview() {
   if (busy) return;
@@ -958,17 +901,7 @@ function backup() {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const name = `نسخة-احتياطية-تقرير-المرور-${isoDate(new Date())}.json`;
   downloadBlob(blob, name);
-  // Android won't share .json files; the shared copy is plain text (same
-  // content, English name). "استرجاع نسخة" accepts both.
-  const file = new File([blob], `night-report-backup-${isoDate(new Date())}.txt`, { type: "text/plain" });
-  modal({
-    title: "تم حفظ النسخة الاحتياطية",
-    msg: "تم تحميل الملف في مجلد التنزيلات. احتفظ به في مكان آمن (مثلاً أرسله لنفسك على واتساب).",
-    buttons: [
-      { label: ic("share") + " مشاركة الملف", cls: "primary", onTap: () => shareNow(file) },
-      { label: "إغلاق", value: null },
-    ],
-  });
+  toast("تم حفظ النسخة الاحتياطية في التنزيلات. ابعتها لنفسك على واتساب عشان تفضل محفوظة.", 7000);
 }
 $("#inRestore").addEventListener("change", async (e) => {
   const file = e.target.files[0];

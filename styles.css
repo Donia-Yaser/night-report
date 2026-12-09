@@ -205,9 +205,6 @@ details.cat .body { padding: 0 12px 12px; }
 /* toast */
 .toast { position: fixed; z-index: 70; bottom: calc(180px + var(--safe-b)); left: 50%; transform: translateX(-50%); background: var(--navy); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 15px; max-width: 90vw; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
 
-.pdf-ready { text-align: center; }
-.pdf-ready .big-ic { font-size: 44px; color: #1a7f45; }
-.pdf-ready .fname { unicode-bidi: plaintext; word-break: break-all; font-size: 13.5px; color: var(--mut); margin: 4px 0; }
 
 /* update available */
 .update-bar {
