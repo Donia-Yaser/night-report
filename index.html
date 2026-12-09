@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="theme-color" content="#0b2c4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<title>تقرير المرور الليلي</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="tb-btn" id="tbBack" hidden aria-label="رجوع"></button>
+  <h1 id="tbTitle">تقرير المرور الليلي</h1>
+  <button class="tb-btn" id="tbSettings" aria-label="الإعدادات"></button>
+</header>
+
+<main>
+  <section id="scr-home" class="screen"></section>
+  <section id="scr-form" class="screen" hidden></section>
+  <section id="scr-settings" class="screen" hidden></section>
+</main>
+
+<div id="preview" class="preview" hidden>
+  <div class="pv-bar">
+    <button class="btn ghost light" id="pvClose"></button>
+    <span id="pvInfo"></span>
+    <button class="btn primary" id="pvPdf"></button>
+  </div>
+  <div class="pv-pages" id="pvPages"></div>
+</div>
+
+<div id="busy" class="busy" hidden>
+  <div class="busy-box">
+    <div class="spinner"></div>
+    <div id="busyText">جارٍ التجهيز…</div>
+    <div class="bar"><div id="busyBar"></div></div>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast" hidden></div>
+
+<input type="file" id="inCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="inGallery" accept="image/*" multiple hidden>
+<input type="file" id="inRestore" accept="application/json,.json,text/plain" hidden>
+
+<script src="js/version.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/store.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/report.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

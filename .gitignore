@@ -1,0 +1,10 @@
+# Private project notes and design references: never published
+BRIEF.md
+reference/
+
+# Local / OS files
+.claude/
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store
