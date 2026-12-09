@@ -19,7 +19,6 @@ const STATUS = {
 const AR_DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 const COMPANY_AR = "شركة إيدن لإدارة المنشآت";
-const FOOTER_TXT = "Eden Facility Management · للاستخدام الداخلي";
 const NO_FAULTS_TXT = "لا توجد أعطال مسجلة في هذه الوردية";
 
 function arNum(v) {
@@ -437,20 +436,19 @@ function siteContBlock(site) {
   return { h: bar.h, mt: 0, draw(ctx, y) { siteBar(ctx, y, bar.h, name, bar.lines, site.faults.length); } };
 }
 
-// Fault photos: 2 per row, all cells the same size, photos shown whole
-// (fitted, never cropped). Cells are tall when most photos are portrait.
+// Fault photos: 2 per row in equal square cells. Every photo is cropped to
+// a centred square (v1.4.0, replaces the earlier "never crop" rule), so all
+// photos look the same shape and size.
 function photoGrid(photos) {
   const n = photos.length, gap = 10, cols = 2;
   const w = (CW - 28 - gap) / cols;
-  const portrait = n > 0 && photos.filter((p) => p.h > p.w).length > n / 2;
-  const h = Math.round(portrait ? w * 1.0 : w * 0.75);
-  return { cols, w, h, gap, rows: Math.ceil(n / cols) };
+  return { cols, w, h: Math.round(w), gap, rows: Math.ceil(n / cols) };
 }
-// Fit (contain) an image of iw×ih inside a w×h cell, centred.
-function fitRect(iw, ih, x, y, w, h) {
-  const s = Math.min(w / iw, h / ih);
-  const dw = iw * s, dh = ih * s;
-  return { x: x + (w - dw) / 2, y: y + (h - dh) / 2, w: dw, h: dh };
+// Centred crop ("cover"): the part of an iw×ih image that fills a w×h cell.
+function coverRect(iw, ih, w, h) {
+  const s = Math.max(w / iw, h / ih);
+  const sw = w / s, sh = h / s;
+  return { sx: (iw - sw) / 2, sy: (ih - sh) / 2, sw, sh };
 }
 
 // A fault card is laid out as several blocks so it can continue on the next
@@ -626,7 +624,8 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
 // ---- spare parts inside a fault card ----
 // Columns: نوع القطعة · التوصيف · العدد · صورة (small whole thumbnails, not cropped).
 const PARTS_TITLE = "قطع الغيار";
-const PT = { size: 11.7, lh: 17, labH: 24, headH: 25, thumb: 54, tgap: 6, tcols: 2 };
+// name 11.7 px; التوصيف and العدد larger (13 px, العدد bold), centred; square thumbnails.
+const PT = { size: 11.7, big: 13, lh: 17, lhBig: 19, labH: 24, headH: 25, thumb: 64, tgap: 6, tcols: 2 };
 function partsCols() {
   const W = CW - 28;
   const photoW = PT.tcols * PT.thumb + (PT.tcols - 1) * PT.tgap + 16;
@@ -639,11 +638,15 @@ function partsCols() {
 }
 function partRowLayout(p) {
   const cols = partsCols();
-  const cells = [p.name, p.details || "—", p.qty || "—"].map((t, i) => wrap(t, PT.size, i === 0, cols[i].w - 16));
-  const textH = Math.max(...cells.map((c) => c.length)) * PT.lh + 8;
+  const cells = [
+    wrap(p.name, PT.size, true, cols[0].w - 16),
+    wrap(p.details || "—", PT.big, false, cols[1].w - 16),
+    wrap(p.qty || "—", PT.big, true, cols[2].w - 16),
+  ];
+  const textH = Math.max(cells[0].length * PT.lh, cells[1].length * PT.lhBig, cells[2].length * PT.lhBig) + 12;
   const prow = Math.ceil(p.photos.length / PT.tcols);
   const photoH = prow ? prow * PT.thumb + (prow - 1) * PT.tgap + 12 : 0;
-  return { p, cells, h: Math.max(25, textH, photoH) };
+  return { p, cells, h: Math.max(30, textH, photoH) };
 }
 function partsTableH(rows, withLabel) {
   return (withLabel ? PT.labH : 0) + PT.headH + rows.reduce((a, r) => a + r.h, 0);
@@ -665,17 +668,28 @@ function drawPartsTable(ctx, y, rows, withLabel, out) {
   ctx.fillStyle = "#fff"; ctx.fillRect(xl, ty, W, th);
   ctx.fillStyle = COL.pale; ctx.fillRect(xl, ty, W, PT.headH);
   ctx.restore();
-  cols.forEach((c, i) => txt(ctx, c.label, cx(i) - 8, ty + PT.headH / 2, 11, COL.navy, true));
+  cols.forEach((c, i) => txt(ctx, c.label, cx(i) - c.w / 2, ty + PT.headH / 2, 11, COL.navy, true, "center"));
   let ry = ty + PT.headH;
   rows.forEach((r) => {
     hline(ctx, xl, xr, ry, COL.line);
-    r.cells.forEach((lines, i) => lines.forEach((l, k) =>
-      txt(ctx, l, cx(i) - 8, ry + 4 + PT.lh / 2 + k * PT.lh, PT.size, i === 0 ? COL.navy : COL.ink, i === 0, "right", autoDir(l))));
-    // photos, right to left, PT.tcols per line
+    // every cell is centred vertically; التوصيف and العدد also horizontally
+    r.cells.forEach((lines, i) => {
+      const size = i ? PT.big : PT.size, lh = i ? PT.lhBig : PT.lh;
+      const top = ry + (r.h - lines.length * lh) / 2;
+      lines.forEach((l, k) => {
+        if (i === 0) txt(ctx, l, cx(0) - 8, top + lh / 2 + k * lh, size, COL.navy, true, "right", autoDir(l));
+        else txt(ctx, l, cx(i) - cols[i].w / 2, top + lh / 2 + k * lh, size, i === 2 ? COL.navy : COL.ink, i === 2, "center", autoDir(l));
+      });
+    });
+    // photos: square thumbnails, PT.tcols per line, centred in the cell
+    const n = r.p.photos.length, prow = Math.ceil(n / PT.tcols);
+    const blockH = prow * PT.thumb + (prow - 1) * PT.tgap;
     r.p.photos.forEach((ph, k) => {
       const col = k % PT.tcols, line = Math.floor(k / PT.tcols);
-      const x = cx(3) - 8 - (col + 1) * PT.thumb - col * PT.tgap;
-      const py = ry + 6 + line * (PT.thumb + PT.tgap);
+      const inLine = Math.min(PT.tcols, n - line * PT.tcols);
+      const lineW = inLine * PT.thumb + (inLine - 1) * PT.tgap;
+      const x = cx(3) - cols[3].w / 2 + lineW / 2 - (col + 1) * PT.thumb - col * PT.tgap;
+      const py = ry + (r.h - blockH) / 2 + line * (PT.thumb + PT.tgap);
       fillRR(ctx, x, py, PT.thumb, PT.thumb, 4, COL.pale);
       out.photos.push({ id: ph.id, iw: ph.w, ih: ph.h, x, y: py, w: PT.thumb, h: PT.thumb, r: 4 });
     });
@@ -740,7 +754,7 @@ function paginate(blocks) {
     for (let j = i; blocks[j].keepWithNext && j + 1 < blocks.length; j++) need += blocks[j + 1].mt + blocks[j + 1].h;
     if (y + need > BOTTOM && y > TOP) newPage();
     let afterCont = false;
-    if (y === TOP && pages.length > 1 && b.contHeader && !b.keepWithNext) {
+    if (y === TOP && pages.length > 1 && b.contHeader) {
       place(b.contHeader(), true);
       afterCont = true;
     }
@@ -751,8 +765,7 @@ function paginate(blocks) {
 
 function drawFooter(ctx, pageNo, pageCount) {
   const y = PAGE.H - 32;
-  txt(ctx, FOOTER_TXT, XL, y, 9.5, COL.mut, false, "left", "ltr");
-  txt(ctx, `${pageNo} / ${pageCount}`, XR, y, 9.5, COL.mut, false, "right", "ltr");
+  txt(ctx, `${pageNo} / ${pageCount}`, (XL + XR) / 2, y, 9.5, COL.mut, false, "center", "ltr");
 }
 
 // Draws one page; photo placements are pushed into out.photos (CSS px).
@@ -768,18 +781,18 @@ async function layoutReport(model) {
   return paginate(buildBlocks(model));
 }
 
-// Draw a whole photo fitted inside its cell (preview only; the PDF embeds
-// the original JPEG instead). Only the photo's corners are rounded.
+// Draw a photo cropped to fill its cell (centred), with rounded corners
+// (preview only; the PDF embeds the original JPEG and clips it the same way).
 async function drawPhotoOnCanvas(ctx, p) {
   const rec = await DB.getPhoto(p.id);
   if (!rec) return;
   let bmp;
   try { bmp = await createImageBitmap(rec.blob); } catch (e) { return; }
-  const f = fitRect(bmp.width, bmp.height, p.x, p.y, p.w, p.h);
+  const c = coverRect(bmp.width, bmp.height, p.w, p.h);
   ctx.save();
-  rrect(ctx, f.x, f.y, f.w, f.h, Math.min(p.r, f.w / 2, f.h / 2));
+  rrect(ctx, p.x, p.y, p.w, p.h, Math.min(p.r, p.w / 2, p.h / 2));
   ctx.clip();
-  ctx.drawImage(bmp, f.x, f.y, f.w, f.h);
+  ctx.drawImage(bmp, c.sx, c.sy, c.sw, c.sh, p.x, p.y, p.w, p.h);
   ctx.restore();
   bmp.close && bmp.close();
 }

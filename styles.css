@@ -139,7 +139,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .photo-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 10px; }
 .thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--pale); border: 1px solid var(--line); }
-.thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb button { position: absolute; top: 4px; left: 4px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(11,44,74,.82); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 15px; cursor: pointer; }
 .photo-status { color: var(--blue); font-size: 14px; margin-top: 8px; }
 

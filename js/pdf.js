@@ -90,12 +90,12 @@ class PdfWriter {
       const k = this.k;
       const X = p.x * k, W = p.w * k, H = p.h * k;
       const Y = this.ph - (p.y + p.h) * k;
-      // fit the whole photo inside the cell (never cropped); only its corners are rounded
-      const s = Math.min(W / info.w, H / info.h);
+      // centred crop: the photo fills the whole cell, clipped to its rounded corners
+      const s = Math.max(W / info.w, H / info.h);
       const dw = info.w * s, dh = info.h * s;
       const dx = X + (W - dw) / 2, dy = Y + (H - dh) / 2;
-      const r = Math.min(p.r * k, dw / 2, dh / 2);
-      content += `q\n${this._rrPath(dx, dy, dw, dh, r)}\nW n\n${n2(dw)} 0 0 ${n2(dh)} ${n2(dx)} ${n2(dy)} cm /${name} Do\nQ\n`;
+      const r = Math.min(p.r * k, W / 2, H / 2);
+      content += `q\n${this._rrPath(X, Y, W, H, r)}\nW n\n${n2(dw)} 0 0 ${n2(dh)} ${n2(dx)} ${n2(dy)} cm /${name} Do\nQ\n`;
     }
     this._obj(contNum, `<< /Length ${content.length} >>\nstream\n${content}endstream`);
     this._obj(pageNum, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n2(this.pw)} ${n2(this.ph)}] /Resources << /XObject << ${xobj.join(" ")} >> >> /Contents ${contNum} 0 R >>`);
