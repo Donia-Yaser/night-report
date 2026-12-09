@@ -184,7 +184,6 @@ function renderHome() {
   const el = $("#scr-home");
   const groups = groupFaults(settings, draft.faults);
   const total = draft.faults.length;
-  const urgent = draft.faults.filter((f) => f.urgency === "high").length;
   const fixed = draft.faults.filter((f) => f.status === "done").length;
   let list = "";
   if (!total) {
@@ -203,7 +202,7 @@ function renderHome() {
               <span class="f-txt">
                 <span class="f-cat">${ic(r.catIcon)} ${esc(r.catName)}</span>
                 <span class="f-name">${esc(r.title)}</span>
-                <span class="f-meta">${tagHtml(URGENCY[f.urgency] || URGENCY.mid)}${tagHtml(STATUS[f.status] || STATUS.open)}
+                <span class="f-meta">${tagHtml(STATUS[f.status] || STATUS.open)}
                   <span class="m">${ic("clock")}<span class="lat">${esc(f.time)}</span></span>
                   <span class="m">${ic("camera")}${arNum((f.photos || []).length)}</span>
                   ${(f.parts || []).length ? `<span class="m">${ic("gear")}قطع غيار ${arNum(f.parts.length)}</span>` : ""}</span>
@@ -227,7 +226,6 @@ function renderHome() {
     </div>
     ${total ? `<div class="stats">
       <div class="stat"><b>${arNum(total)}</b><span>إجمالي الأعطال</span></div>
-      <div class="stat"><b>${arNum(urgent)}</b><span>عاجلة</span></div>
       <div class="stat"><b>${arNum(fixed)}</b><span>تم الإصلاح</span></div>
       <div class="stat"><b>${arNum(total - fixed)}</b><span>مطلوب متابعة</span></div>
     </div>` : ""}
@@ -392,7 +390,7 @@ function startForm(f) {
     form = {
       id: f.id, siteId: f.siteId, catId: f.catId, faultId: f.faultId, otherText: f.otherText || "",
       breakerType: f.breakerType || "", rating: f.rating || "", place: f.place || "",
-      urgency: f.urgency, status: f.status, time: f.time || nowTime(), note: f.note || "",
+      status: f.status, time: f.time || nowTime(), note: f.note || "",
       photos: (f.photos || []).slice(), added: [], removed: [], dirty: false,
       parts: (f.parts || []).map(formPart),
       showParts: false,
@@ -402,7 +400,7 @@ function startForm(f) {
     const site = settings.sites.length === 1 ? settings.sites[0].id : (draft.faults.length ? draft.faults[draft.faults.length - 1].siteId : "");
     form = {
       id: null, siteId: siteById(site) ? site : "", catId: "", faultId: "", otherText: "", breakerType: "", rating: "",
-      place: "", urgency: "", status: "", time: nowTime(), note: "", photos: [], added: [], removed: [], dirty: false, snap: {},
+      place: "", status: "", time: nowTime(), note: "", photos: [], added: [], removed: [], dirty: false, snap: {},
       parts: [], showParts: false,
     };
   }
@@ -577,9 +575,7 @@ function renderForm() {
     </div>
 
     <div class="card">
-      <div class="lbl">الأولوية</div>
-      <div class="choices c3" id="fUrg">${["high", "mid", "low"].map((k) => choice("urgency", k, URGENCY[k])).join("")}</div>
-      <div class="lbl" style="margin-top:14px">الحالة</div>
+      <div class="lbl">الحالة</div>
       <div class="choices c2" id="fStat">${["done", "open", "parts", "rep"].map((k) => choice("status", k, STATUS[k])).join("")}</div>
       ${showParts ? "" : `<button type="button" class="inline-link" id="fShowParts" style="margin-top:8px">${ic("plus")} قطع غيار</button>`}
     </div>
@@ -791,7 +787,6 @@ async function saveForm() {
   if (!form.catId) { errs.push("الفئة"); mark("#fCatF"); }
   if (!form.faultId) { errs.push("العطل"); mark("#fFaultF"); }
   if (form.faultId === "other" && !form.otherText.trim()) { errs.push("وصف العطل"); mark("#fOtherF"); }
-  if (!form.urgency) { errs.push("الأولوية"); mark("#fUrg"); }
   if (!form.status) { errs.push("الحالة"); mark("#fStat"); }
   if (errs.length) { toast("اختر: " + errs.join("، "), 3500); return; }
   const noName = (form.parts || []).map((p, i) => (!String(p.name).trim() && partHasData(p) ? i : -1)).filter((i) => i >= 0);
@@ -814,7 +809,7 @@ async function saveForm() {
     faultId: form.faultId, faultName: ft ? ft.name : form.faultId === "other" ? form.otherText.trim() : form.snap.faultName || "",
     otherText: form.faultId === "other" ? form.otherText.trim() : "",
     isBreaker, breakerType: isBreaker ? form.breakerType : "", rating: isBreaker ? form.rating : "",
-    place: form.place.trim(), urgency: form.urgency, status: form.status, time: form.time, note: form.note.trim(),
+    place: form.place.trim(), status: form.status, time: form.time, note: form.note.trim(),
     photos: form.photos.slice(), parts: cleanParts(form.parts.map((p) => {
       const sp = partById(p.partId);
       return sp ? { ...p, name: sp.name } : { ...p, partId: "" };

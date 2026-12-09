@@ -13,18 +13,18 @@ const DEMO_PARTS = [
 ];
 
 const DEMO_FAULTS = [
-  { site: "demo-a", cat: "c-poles", fault: "c-poles-f1", place: "عمود رقم ١٤", urgency: "low", status: "done", time: "01:20", note: "تم تغيير الكشاف بكشاف ١٥٠ وات واختبار التشغيل.", photos: 2 },
-  { site: "demo-a", cat: "c-cable", fault: "c-cable-f3", place: "الكابل المغذي للأعمدة ٢٠ إلى ٢٨", urgency: "high", status: "open", time: "01:45", note: "", photos: 3,
+  { site: "demo-a", cat: "c-poles", fault: "c-poles-f1", place: "عمود رقم ١٤", status: "done", time: "01:20", note: "تم تغيير الكشاف بكشاف ١٥٠ وات واختبار التشغيل.", photos: 2 },
+  { site: "demo-a", cat: "c-cable", fault: "c-cable-f3", place: "الكابل المغذي للأعمدة ٢٠ إلى ٢٨", status: "open", time: "01:45", note: "", photos: 4, portrait: true,
     parts: [
       { partId: "demo-p1", name: "كابل", details: "4×16 مم² نحاس XLPE", qty: "25 متر", photos: 1 },
       { partId: "demo-p2", name: "وصلة كابل", details: "وصلة ضغط منخفض 4×16 مم²", qty: "2" },
     ] },
-  { site: "demo-b", cat: "c-panel", fault: "c-panel-f3", breakerType: "MCCB", rating: "250", place: "", urgency: "mid", status: "parts", time: "02:30", note: "القاطع يفصل عند التحميل، مطلوب توفير قاطع بديل بنفس القدرة.", photos: 2,
+  { site: "demo-b", cat: "c-panel", fault: "c-panel-f3", breakerType: "MCCB", rating: "250", place: "", status: "parts", time: "02:30", note: "القاطع يفصل عند التحميل، مطلوب توفير قاطع بديل بنفس القدرة.", photos: 2,
     parts: [{ partId: "demo-p3", name: "قاطع MCCB", details: "250 A · 3P · 36 kA", qty: "1 قطعة", photos: 2 }] },
-  { site: "demo-b", cat: "c-panel", fault: "c-panel-f1", place: "لوحة فرعية ٢", urgency: "high", status: "done", time: "02:50", note: "", photos: 2 },
-  { site: "demo-b", cat: "c-socket", fault: "c-socket-f1", place: "غرفة الأمن", urgency: "low", status: "done", time: "03:05", note: "", photos: 1 },
-  { site: "demo-c", cat: "c-trans", fault: "c-trans-f1", place: "كابل التغذية الرئيسي للوحة", urgency: "high", status: "rep", time: "03:40", note: "تم إبلاغ مهندس المحطة، والمنطقة تعمل على التغذية البديلة.", photos: 3 },
-  { site: "demo-c", cat: "c-poles", fault: "c-poles-f3", place: "عمود رقم ٧", urgency: "mid", status: "open", time: "04:10", note: "", photos: 2 },
+  { site: "demo-b", cat: "c-panel", fault: "c-panel-f1", place: "لوحة فرعية ٢", status: "done", time: "02:50", note: "", photos: 2 },
+  { site: "demo-b", cat: "c-socket", fault: "c-socket-f1", place: "غرفة الأمن", status: "done", time: "03:05", note: "", photos: 1 },
+  { site: "demo-c", cat: "c-trans", fault: "c-trans-f1", place: "كابل التغذية الرئيسي للوحة", status: "rep", time: "03:40", note: "تم إبلاغ مهندس المحطة، والمنطقة تعمل على التغذية البديلة.", photos: 3 },
+  { site: "demo-c", cat: "c-poles", fault: "c-poles-f3", place: "عمود رقم ٧", status: "open", time: "04:10", note: "", photos: 2 },
 ];
 
 // Builds demo faults (with generated photos saved to IndexedDB).
@@ -33,10 +33,10 @@ async function buildDemoFaults(settings, onProgress) {
   const faults = [];
   let photoNo = 0;
   const totalPhotos = DEMO_FAULTS.reduce((a, f) => a + f.photos + (f.parts || []).reduce((b, p) => b + (p.photos || 0), 0), 0);
-  const photo = async () => {
+  const photo = async (portrait = false) => {
     photoNo++;
     onProgress && onProgress(photoNo, totalPhotos);
-    const p = await makeDemoPhoto("رقم " + arNum(photoNo), (photoNo * 37) % 360);
+    const p = await makeDemoPhoto("رقم " + arNum(photoNo), (photoNo * 37) % 360, portrait);
     await DB.putPhoto(p);
     return { id: p.id, w: p.w, h: p.h };
   };
@@ -45,7 +45,7 @@ async function buildDemoFaults(settings, onProgress) {
     const cat = settings.categories.find((c) => c.id === d.cat) || defaults.categories.find((c) => c.id === d.cat);
     const ft = cat.faults.find((x) => x.id === d.fault) || defaults.categories.find((c) => c.id === d.cat).faults.find((x) => x.id === d.fault);
     const photos = [];
-    for (let i = 0; i < d.photos; i++) photos.push(await photo());
+    for (let i = 0; i < d.photos; i++) photos.push(await photo(d.portrait));
     const parts = [];
     for (const p of d.parts || []) {
       const ph = [];
@@ -57,7 +57,7 @@ async function buildDemoFaults(settings, onProgress) {
       catId: cat.id, catName: cat.name, catIcon: cat.icon,
       faultId: ft.id, faultName: ft.name, otherText: "", isBreaker: ft.isBreaker,
       breakerType: d.breakerType || "", rating: d.rating || "", place: d.place,
-      urgency: d.urgency, status: d.status, time: d.time, note: d.note, photos,
+      status: d.status, time: d.time, note: d.note, photos,
       parts,
       createdAt: Date.now(),
     });

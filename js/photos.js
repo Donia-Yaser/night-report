@@ -47,8 +47,8 @@ async function compressPhoto(file) {
 }
 
 // Fake placeholder image for demo data (clearly marked, no real content).
-async function makeDemoPhoto(label, hue) {
-  const w = 1280, h = 960;
+async function makeDemoPhoto(label, hue, portrait = false) {
+  const w = portrait ? 960 : 1280, h = portrait ? 1280 : 960;
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   const ctx = c.getContext("2d");

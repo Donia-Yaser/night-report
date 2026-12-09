@@ -7,11 +7,9 @@ const COL = {
   navy: "#0b2c4a", blue: "#0a5a8c", sky: "#6fa3d6", pale: "#eaf2fa", line: "#cfdceb",
   ink: "#1d2939", mut: "#5b6b7f", b3: "#2f7fbf", zebra: "#f6f9fc",
 };
-const URGENCY = {
-  high: { label: "عاجل", bg: "#fde8e6", fg: "#b42318" },
-  mid: { label: "متوسط", bg: "#fff1d6", fg: "#9a5b00" },
-  low: { label: "عادي", bg: "#e8f1fb", fg: "#0a5a8c" },
-};
+// Tag next to the status on every fault that isn't fixed (urgency was removed in 1.3.0;
+// old faults may still carry an "urgency" field, which is ignored).
+const FOLLOW = { label: "مطلوب متابعة", bg: "#fdebd3", fg: "#b45309" };
 const STATUS = {
   done: { label: "تم الإصلاح", bg: "#e3f5ea", fg: "#1a7f45", icon: "check" },
   open: { label: "تحت المتابعة", bg: "#e8f1fb", fg: "#0a5a8c" },
@@ -96,7 +94,7 @@ function buildModel(settings, draft) {
         const r = resolveFault(settings, f);
         return {
           num: f._num, catName: r.catName, catIcon: r.catIcon, title: r.title,
-          urgency: f.urgency, status: f.status, time: f.time || "", note: f.note || "",
+          status: f.status, time: f.time || "", note: f.note || "",
           photos: (f.photos || []).slice(), siteName: r.siteName,
           // old drafts have no parts (or a separate unit: cleanParts joins it); names come from the saved list (renames apply)
           parts: cleanParts(f.parts).map((p) => {
@@ -132,10 +130,7 @@ function buildModel(settings, draft) {
     genTime: nowTime(),
     sites, catCounts,
     total: all.length,
-    urgent: all.filter((f) => f.urgency === "high").length,
     fixed: all.filter((f) => f.status === "done").length,
-    followUps: all.filter((f) => f.status !== "done"),
-    parts: all.flatMap((f) => f.parts.map((p) => ({ ...p, num: f.num, siteName: f.siteName }))),
   };
 }
 
@@ -342,11 +337,10 @@ function metaBlock(m) {
 }
 
 function summaryBlock(m) {
-  const gap = 9, h = 76, w = (CW - gap * 3) / 4;
+  const gap = 9, h = 76, w = (CW - gap * 2) / 3;
   const boxes = [
     { n: m.total, l: "إجمالي الأعطال", bg: COL.navy },
-    { n: m.urgent, l: "أعطال عاجلة", bg: COL.blue },
-    { n: m.fixed, l: "تم الإصلاح", bg: COL.b3 },
+    { n: m.fixed, l: "تم الإصلاح", bg: COL.blue },
     { n: m.total - m.fixed, l: "مطلوب متابعة", bg: "#fff", border: true },
   ];
   return {
@@ -443,15 +437,13 @@ function siteContBlock(site) {
   return { h: bar.h, mt: 0, draw(ctx, y) { siteBar(ctx, y, bar.h, name, bar.lines, site.faults.length); } };
 }
 
-// Photos are shown whole (fitted, never cropped). Cell shape follows the
-// photos: tall cells when most photos in the card are portrait.
+// Fault photos: 2 per row, all cells the same size, photos shown whole
+// (fitted, never cropped). Cells are tall when most photos are portrait.
 function photoGrid(photos) {
-  const n = photos.length, inner = CW - 28, gap = 6;
+  const n = photos.length, gap = 10, cols = 2;
+  const w = (CW - 28 - gap) / cols;
   const portrait = n > 0 && photos.filter((p) => p.h > p.w).length > n / 2;
-  // portrait photos stay 3 per row even when there are only 1–2 (2 per row would be too tall)
-  const cols = portrait || n > 2 ? 3 : 2;
-  const w = (inner - gap * (cols - 1)) / cols;
-  const h = Math.round(portrait ? w * 1.3 : cols === 2 ? w * 0.7 : w * 0.72);
+  const h = Math.round(portrait ? w * 1.0 : w * 0.75);
   return { cols, w, h, gap, rows: Math.ceil(n / cols) };
 }
 // Fit (contain) an image of iw×ih inside a w×h cell, centred.
@@ -461,13 +453,49 @@ function fitRect(iw, ih, x, y, w, h) {
   return { x: x + (w - dw) / 2, y: y + (h - dh) / 2, w: dw, h: dh };
 }
 
-// One fault card, possibly split into several pieces (only between spare-part
-// rows or photo rows, and only if the card is taller than a whole page).
+// A fault card is laid out as several blocks so it can continue on the next
+// page instead of leaving a big gap:
+//  1. the start: header + info + note + spare-parts table + "صور العطل" title
+//     + the first photo row (never split; if the parts table alone is taller
+//     than a page it may split between part rows, as a last resort);
+//  2. each further photo row is its own block. A row that starts a new page
+//     gets the site bar "(تابع)" + "صور العطل (تابع)" above it.
+// A photo row is never split.
+const PHOTO_TITLE = "صور العطل";
+const PH = { titleH: 24, gap: 8, padB: 10, contLabelH: 34 };
+function cardFrame(ctx, y, h, bottom, round) {
+  if (bottom && round) {
+    const l = XL + 0.5, r = XR - 0.5, b = y + h - 0.5, rad = 9;
+    rrect(ctx, l, y, r - l, b - y, [0, 0, rad, rad]);
+    ctx.fillStyle = "#fff"; ctx.fill();
+    ctx.beginPath(); // open path: sides + rounded bottom, no top edge
+    ctx.moveTo(l, y); ctx.lineTo(l, b - rad); ctx.arcTo(l, b, l + rad, b, rad);
+    ctx.lineTo(r - rad, b); ctx.arcTo(r, b, r, b - rad, rad); ctx.lineTo(r, y);
+    ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
+    return;
+  }
+  ctx.fillStyle = "#fff"; ctx.fillRect(XL, y, CW, h);
+  vline(ctx, XL + 0.5, y, y + h, COL.line);
+  vline(ctx, XR - 0.5, y, y + h, COL.line);
+  if (bottom) hline(ctx, XL, XR, y + h - 0.5, COL.line);
+}
+function sectionLabel(ctx, y, icon, text, color = COL.blue) {
+  const xr = XR - 14;
+  drawIcon(ctx, icon, xr - 12, y + 5, 12, color);
+  txt(ctx, text, xr - 17, y + 11, 11.3, color, true);
+}
+function drawPhotoRow(ctx, y, row, g, out) {
+  row.forEach((p, ci) => {
+    const x = XR - 14 - (ci + 1) * g.w - ci * g.gap;
+    fillRR(ctx, x, y, g.w, g.h, 7, COL.pale);
+    out.photos.push({ id: p.id, iw: p.w, ih: p.h, x, y, w: g.w, h: g.h, r: 7 });
+  });
+}
 function cardBlocks(site, f, isLastInSite, contHeader) {
   const pad = 14;
-  const urg = URGENCY[f.urgency] || URGENCY.mid;
   const st = STATUS[f.status] || STATUS.open;
-  const tagsW = tagWidth(urg) + 5 + tagWidth(st);
+  const follow = f.status !== "done";
+  const tagsW = tagWidth(st) + (follow ? 5 + tagWidth(FOLLOW) : 0);
   const textR = XR - pad - 26 - 10;
   const textL = XL + pad + tagsW + 14;
   const nameLines = wrap(f.title, 14.7, true, textR - textL);
@@ -477,57 +505,47 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
   const noteY = headH + 6;
   if (noteLines.length) headH = noteY + noteLines.length * 20 + 8;
 
-  // the card's contents after its head: spare-part rows, then photo rows
-  const partRows = f.parts.map(partRowLayout);
   const g = photoGrid(f.photos);
-  const units = partRows.map((r) => ({ part: r }));
-  for (let r = 0; r < g.rows; r++) units.push({ photos: f.photos.slice(r * g.cols, r * g.cols + g.cols) });
+  const rows = [];
+  for (let r = 0; r < g.rows; r++) rows.push(f.photos.slice(r * g.cols, r * g.cols + g.cols));
+  const partRows = f.parts.map(partRowLayout);
 
-  const contLabelH = 30;
-  const contTop = 10 + contLabelH - 8;
+  // ---- 1. the start of the card (pieces only if the parts table is huge) ----
+  const contTop = 32; // "تابع العطل رقم N" label (parts-table overflow only)
   const partsGap = noteLines.length ? 2 : 8;
-  // height of a piece: {head, parts: [rows], rows: [photo rows]}
+  const photoStartH = rows.length ? PH.gap + PH.titleH + g.h : 0;
   const pieceH = (pc) => {
     let h = pc.head ? headH : contTop;
     if (pc.parts.length) h += (pc.head ? partsGap : 0) + partsTableH(pc.parts, pc.head) + 4;
-    if (pc.rows.length) h += (pc.head || pc.parts.length ? 8 : 0) + pc.rows.length * g.h + (pc.rows.length - 1) * 6;
-    return h + 10;
+    if (pc.photos) h += photoStartH;
+    return h;
   };
   const avail = BOTTOM - TOP - contHeader().h - 4;
+  const units = partRows.map((r) => ({ part: r }));
+  if (rows.length) units.push({ photos: true });
   const pieces = [];
-  let cur = { head: true, parts: [], rows: [] };
+  let cur = { head: true, parts: [], photos: false };
   units.forEach((u) => {
-    const next = { ...cur, parts: u.part ? [...cur.parts, u.part] : cur.parts, rows: u.photos ? [...cur.rows, u.photos] : cur.rows };
+    const next = { ...cur, parts: u.part ? [...cur.parts, u.part] : cur.parts, photos: cur.photos || !!u.photos };
     // a piece always takes at least one unit, so a huge item can't loop forever
-    if (pieceH(next) > avail && (cur.parts.length || cur.rows.length)) {
+    if (pieceH(next) + PH.padB > avail && (cur.parts.length || cur.photos)) {
       pieces.push(cur);
-      cur = { head: false, parts: u.part ? [u.part] : [], rows: u.photos ? [u.photos] : [] };
+      cur = { head: false, parts: u.part ? [u.part] : [], photos: !!u.photos };
     } else cur = next;
   });
   pieces.push(cur);
 
-  return pieces.map((pc, pi) => {
-    const last = pi === pieces.length - 1;
-    const round = last && isLastInSite;
-    const h = pieceH(pc);
-    return {
+  // every block knows whether it closes the card (bottom border + padding)
+  const nBlocks = pieces.length + Math.max(0, rows.length - 1);
+  let bi = 0;
+  const blocks = [];
+  pieces.forEach((pc) => {
+    const final = ++bi === nBlocks;
+    const h = pieceH(pc) + PH.padB; // every block keeps a bottom margin (also gap between photo rows)
+    blocks.push({
       h, mt: 0, contHeader,
-      draw(ctx, y, out) {
-        // card frame: white, side + bottom borders
-        if (round) {
-          const l = XL + 0.5, r = XR - 0.5, b = y + h - 0.5, rad = 9;
-          rrect(ctx, l, y, r - l, b - y, [0, 0, rad, rad]);
-          ctx.fillStyle = "#fff"; ctx.fill();
-          ctx.beginPath(); // open path: sides + rounded bottom, no top edge
-          ctx.moveTo(l, y); ctx.lineTo(l, b - rad); ctx.arcTo(l, b, l + rad, b, rad);
-          ctx.lineTo(r - rad, b); ctx.arcTo(r, b, r, b - rad, rad); ctx.lineTo(r, y);
-          ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.stroke();
-        } else {
-          ctx.fillStyle = "#fff"; ctx.fillRect(XL, y, CW, h);
-          vline(ctx, XL + 0.5, y, y + h, COL.line);
-          vline(ctx, XR - 0.5, y, y + h, COL.line);
-          hline(ctx, XL, XR, y + h - 0.5, COL.line);
-        }
+      draw(ctx, y, out, at) {
+        cardFrame(ctx, y, h, final || at.pageEnd, final && isLastInSite);
         let cy = y;
         if (pc.head) {
           const topY = y + 10;
@@ -540,10 +558,10 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
           drawIcon(ctx, f.catIcon, textR - 11, tTop + 3.5, 11, COL.blue);
           txt(ctx, f.catName, textR - 15, tTop + 9, 11.3, COL.blue);
           nameLines.forEach((l, i) => txt(ctx, l, textR, tTop + 18 + 11.5 + i * 23, 14.7, COL.navy, true));
-          // tags (left side)
+          // tags (left side): status, and "مطلوب متابعة" beside it if not fixed
           const sw = tagWidth(st);
           drawTag(ctx, st, XL + pad + sw, mid);
-          drawTag(ctx, urg, XL + pad + sw + 5 + tagWidth(urg), mid);
+          if (follow) drawTag(ctx, FOLLOW, XL + pad + sw + 5 + tagWidth(FOLLOW), mid);
           // info row: time + date
           const iy = topY + topH + 4 + 10;
           let x = XR - pad;
@@ -571,18 +589,38 @@ function cardBlocks(site, f, isLastInSite, contHeader) {
           cy += pc.head ? partsGap : 0;
           cy += drawPartsTable(ctx, cy, pc.parts, pc.head, out) + 4;
         }
-        pc.rows.forEach((row, ri) => {
-          cy += ri ? 6 : (pc.head || pc.parts.length ? 8 : 0);
-          row.forEach((p, ci) => {
-            const x = XR - pad - (ci + 1) * g.w - ci * g.gap;
-            fillRR(ctx, x, cy, g.w, g.h, 7, COL.pale);
-            out.photos.push({ id: p.id, iw: p.w, ih: p.h, x, y: cy, w: g.w, h: g.h, r: 7 });
-          });
-          cy += g.h;
-        });
+        if (pc.photos) {
+          cy += PH.gap;
+          sectionLabel(ctx, cy, "images", PHOTO_TITLE);
+          cy += PH.titleH;
+          drawPhotoRow(ctx, cy, rows[0], g, out);
+        }
       },
-    };
+    });
   });
+
+  // ---- 2. further photo rows ----
+  const bar = siteBarLines(site.name + " (تابع)", site.faults.length);
+  const photoCont = () => ({
+    h: bar.h + PH.contLabelH, mt: 0,
+    draw(ctx, y) {
+      siteBar(ctx, y, bar.h, site.name + " (تابع)", bar.lines, site.faults.length);
+      cardFrame(ctx, y + bar.h, PH.contLabelH, false, false);
+      sectionLabel(ctx, y + bar.h + 12, "images", PHOTO_TITLE + " (تابع)");
+    },
+  });
+  rows.slice(1).forEach((row) => {
+    const final = ++bi === nBlocks;
+    const h = g.h + PH.padB;
+    blocks.push({
+      h, mt: 0, contHeader: photoCont,
+      draw(ctx, y, out, at) {
+        cardFrame(ctx, y, h, final || at.pageEnd, final && isLastInSite);
+        drawPhotoRow(ctx, y, row, g, out);
+      },
+    });
+  });
+  return blocks;
 }
 
 // ---- spare parts inside a fault card ----
@@ -650,88 +688,6 @@ function drawPartsTable(ctx, y, rows, withLabel, out) {
   return h;
 }
 
-// ---- tables (follow-up, spare parts) ----
-const TCOLS = [ // right to left
-  { key: "num", label: "#", w: 34 },
-  { key: "site", label: "الموقع", w: 176 },
-  { key: "title", label: "العطل", w: CW - 34 - 176 - 86 - 118 },
-  { key: "urgency", label: "الأولوية", w: 86 },
-  { key: "status", label: "الحالة", w: 118 },
-];
-const PCOLS = [
-  { label: "#", w: 34 },
-  { label: "الموقع", w: 176 },
-  { label: "نوع القطعة", w: 150 },
-  { label: "التوصيف", w: CW - 34 - 176 - 150 - 110 },
-  { label: "العدد", w: 110 },
-];
-function colX(i, cols = TCOLS) { // right edge of column i
-  let x = XR;
-  for (let k = 0; k < i; k++) x -= cols[k].w;
-  return x;
-}
-function h2Block(text, icon) {
-  return {
-    h: 30, mt: 24, keepWithNext: true,
-    draw(ctx, y) {
-      drawIcon(ctx, icon, XR - 17, y + 6.5, 17, COL.blue);
-      txt(ctx, text, XR - 26, y + 15, 16.7, COL.navy, true);
-    },
-  };
-}
-function drawTableHead(ctx, y, cols) {
-  ctx.fillStyle = COL.navy; ctx.fillRect(XL, y, CW, 32);
-  cols.forEach((c, i) => txt(ctx, c.label, colX(i, cols) - 8, y + 16, 12, "#fff", true));
-}
-function tableHeadBlock(cols = TCOLS) {
-  return { h: 32, mt: 0, keepWithNext: true, draw(ctx, y) { drawTableHead(ctx, y, cols); } };
-}
-// At the top of a new page: "<title> (تابع)" + the header row again.
-function tableContBlock(title, icon, cols) {
-  return () => ({
-    h: 30 + 32, mt: 0,
-    draw(ctx, y) {
-      drawIcon(ctx, icon, XR - 15, y + 7.5, 15, COL.blue);
-      txt(ctx, title + " (تابع)", XR - 23, y + 15, 14, COL.navy, true);
-      drawTableHead(ctx, y + 30, cols);
-    },
-  });
-}
-function tableRowBlock(f, idx, head) {
-  const siteL = wrap(f.siteName, 12, false, TCOLS[1].w - 16);
-  const titleL = wrap(f.title, 12, false, TCOLS[2].w - 16);
-  const lines = Math.max(siteL.length, titleL.length);
-  const h = Math.max(36, lines * 19 + 14);
-  return {
-    h, mt: 0, contHeader: head,
-    draw(ctx, y) {
-      if (idx % 2 === 1) { ctx.fillStyle = COL.zebra; ctx.fillRect(XL, y, CW, h); }
-      hline(ctx, XL, XR, y + h - 0.5, COL.line);
-      const t0 = y + 7 + 9.5;
-      txt(ctx, arNum(f.num), colX(0) - 8, t0, 12, COL.ink);
-      siteL.forEach((l, i) => txt(ctx, l, colX(1) - 8, t0 + i * 19, 12, COL.ink));
-      titleL.forEach((l, i) => txt(ctx, l, colX(2) - 8, t0 + i * 19, 12, COL.ink));
-      drawTag(ctx, URGENCY[f.urgency] || URGENCY.mid, colX(3) - 8, y + h / 2);
-      drawTag(ctx, STATUS[f.status] || STATUS.open, colX(4) - 8, y + h / 2);
-    },
-  };
-}
-function partRowBlock(p, idx, head) {
-  const cells = [arNum(p.num), p.siteName, p.name, p.details || "—", p.qty || "—"]
-    .map((t, i) => wrap(t, 12, i === 2, PCOLS[i].w - 16));
-  const h = Math.max(36, Math.max(...cells.map((c) => c.length)) * 19 + 14);
-  return {
-    h, mt: 0, contHeader: head,
-    draw(ctx, y) {
-      if (idx % 2 === 1) { ctx.fillStyle = COL.zebra; ctx.fillRect(XL, y, CW, h); }
-      hline(ctx, XL, XR, y + h - 0.5, COL.line);
-      const t0 = y + 7 + 9.5;
-      cells.forEach((lines, i) => lines.forEach((l, k) =>
-        txt(ctx, l, colX(i, PCOLS) - 8, t0 + k * 19, 12, i === 2 ? COL.navy : COL.ink, i === 2, "right", i ? autoDir(l) : "rtl")));
-    },
-  };
-}
-
 function signBlock(m) {
   const w = CW * 0.45;
   return {
@@ -759,34 +715,23 @@ function buildBlocks(m) {
       blocks.push(...cardBlocks(site, f, i === site.faults.length - 1, cont));
     });
   });
-  if (m.followUps.length) {
-    blocks.push(h2Block("مطلوب متابعة", "clipboard"));
-    blocks.push(tableHeadBlock());
-    const cont = tableContBlock("مطلوب متابعة", "clipboard", TCOLS);
-    m.followUps.forEach((f, i) => blocks.push(tableRowBlock(f, i, cont)));
-  }
-  if (m.parts.length) {
-    blocks.push(h2Block("قطع الغيار المطلوبة", "gear"));
-    blocks.push(tableHeadBlock(PCOLS));
-    const cont = tableContBlock("قطع الغيار المطلوبة", "gear", PCOLS);
-    m.parts.forEach((p, i) => blocks.push(partRowBlock(p, i, cont)));
-  }
   blocks.push(signBlock(m));
   return blocks;
 }
 
 // Place blocks on pages. Rules:
-// - a block is never split (cards were pre-split only if taller than a page);
-// - keepWithNext chains (site title -> first card, heading -> table) move together;
+// - a block is never split (cards are already cut into blocks at the places
+//   where a page break is allowed: between photo rows);
+// - keepWithNext chains (site title -> start of its first card) move together;
 // - a block landing at the top of a new page gets its continuation header
-//   (site bar "(تابع)" or the table header row).
+//   (site bar "(تابع)", plus "صور العطل (تابع)" for a photo row).
 function paginate(blocks) {
   const pages = [[]];
   let y = TOP;
   const newPage = () => { pages.push([]); y = TOP; };
-  const place = (b, atTop) => {
+  const place = (b, atTop, afterCont = false) => {
     if (!atTop) y += b.mt;
-    pages[pages.length - 1].push({ b, y });
+    pages[pages.length - 1].push({ b, y, afterCont });
     y += b.h;
   };
   for (let i = 0; i < blocks.length; i++) {
@@ -794,10 +739,12 @@ function paginate(blocks) {
     let need = (y === TOP ? 0 : b.mt) + b.h;
     for (let j = i; blocks[j].keepWithNext && j + 1 < blocks.length; j++) need += blocks[j + 1].mt + blocks[j + 1].h;
     if (y + need > BOTTOM && y > TOP) newPage();
+    let afterCont = false;
     if (y === TOP && pages.length > 1 && b.contHeader && !b.keepWithNext) {
       place(b.contHeader(), true);
+      afterCont = true;
     }
-    place(b, y === TOP);
+    place(b, y === TOP, afterCont);
   }
   return pages;
 }
@@ -812,7 +759,7 @@ function drawFooter(ctx, pageNo, pageCount) {
 function drawPage(ctx, page, pageNo, pageCount, out) {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, PAGE.W, PAGE.H);
-  page.forEach(({ b, y }) => b.draw(ctx, y, out));
+  page.forEach(({ b, y, afterCont }, i) => b.draw(ctx, y, out, { pageEnd: i === page.length - 1, top: afterCont }));
   drawFooter(ctx, pageNo, pageCount);
 }
 
