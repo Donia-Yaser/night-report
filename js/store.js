@@ -33,26 +33,50 @@ function defaultSettings() {
     ],
     breakerTypes: ["MCB (Miniature)", "MCCB", "RCCB / Earth Leakage", "RCBO", "ACB", "Isolator"],
     breakerRatings: ["10", "16", "20", "25", "32", "40", "50", "63", "80", "100", "125", "160", "200", "250", "320", "400"],
-    // spare parts typed before (newest first), used as suggestions: [{name, details, unit}]
-    partMemory: [],
+    // saved spare-parts list (like the sites list): [{id, name, details: [newest first], unit}]
+    parts: [],
     demo: false,
   };
 }
 
 const PART_UNITS = ["متر", "قطعة", "عدد", "لفة", "طقم", "علبة", "كجم"];
-const PART_MEMORY_MAX = 300;
+const PART_DETAILS_MAX = 30; // saved details per part
 // Arabic-Indic digits → Latin (quantities are shown like other technical values)
 function latinDigits(v) {
   return String(v ?? "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g, ".");
 }
 // Clean a fault's spare-parts list: trimmed, rows without a name dropped.
+// partId links the row to the saved list (renames apply); name is a copy for
+// when the part is later deleted from the list.
 function cleanParts(parts) {
   return (Array.isArray(parts) ? parts : []).map((p) => ({
+    partId: String((p && p.partId) || ""),
     name: String((p && p.name) || "").trim(),
     details: String((p && p.details) || "").trim(),
     qty: latinDigits((p && p.qty) || "").trim(),
     unit: String((p && p.unit) || "").trim(),
   })).filter((p) => p.name);
+}
+
+// Saved spare-parts list. Also converts the "partMemory" suggestions kept by
+// the first 1.1.0 build ([{name, details, unit}], newest first).
+function normalizeParts(s, str) {
+  const list = [];
+  const byName = new Map();
+  const add = (id, name, details, unit) => {
+    name = String(name || "").trim();
+    if (!name) return;
+    let p = byName.get(name);
+    if (!p) { p = { id: str(id, "") || uid("p"), name, details: [], unit: "" }; byName.set(name, p); list.push(p); }
+    (Array.isArray(details) ? details : [details]).forEach((d) => {
+      d = typeof d === "string" ? d.trim() : "";
+      if (d && !p.details.includes(d) && p.details.length < PART_DETAILS_MAX) p.details.push(d);
+    });
+    if (!p.unit && typeof unit === "string") p.unit = unit.trim();
+  };
+  if (Array.isArray(s.parts)) s.parts.forEach((p) => p && add(p.id, p.name, p.details, p.unit));
+  if (Array.isArray(s.partMemory)) s.partMemory.forEach((p) => p && add("", p.name, p.details, p.unit));
+  return list;
 }
 
 // Make sure a loaded/restored settings object has every field we need.
@@ -76,9 +100,8 @@ function normalizeSettings(s) {
   })) : d.categories;
   out.breakerTypes = Array.isArray(out.breakerTypes) ? out.breakerTypes.map(String) : d.breakerTypes;
   out.breakerRatings = Array.isArray(out.breakerRatings) ? out.breakerRatings.map(String) : d.breakerRatings;
-  out.partMemory = Array.isArray(out.partMemory) ? out.partMemory.filter((p) => p && typeof p.name === "string" && p.name.trim()).map((p) => ({
-    name: p.name.trim(), details: str(p.details, "").trim(), unit: str(p.unit, "").trim(),
-  })).slice(0, PART_MEMORY_MAX) : [];
+  out.parts = normalizeParts(s, str);
+  delete out.partMemory;
   out.demo = !!out.demo;
   return out;
 }

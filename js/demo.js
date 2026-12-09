@@ -5,15 +5,22 @@ const DEMO_SITES = [
   { id: "demo-c", name: "موقع تجريبي (ج) – غرفة محولات", details: "محول 1000 kVA · لوحة LV-2 · بيانات تجريبية", allowed: null },
 ];
 
+const DEMO_PARTS = [
+  { id: "demo-p1", name: "كابل", details: ["4×16 مم² نحاس XLPE", "4×25 مم² نحاس XLPE"], unit: "متر" },
+  { id: "demo-p2", name: "وصلة كابل", details: ["وصلة ضغط منخفض 4×16 مم²"], unit: "عدد" },
+  { id: "demo-p3", name: "قاطع MCCB", details: ["250 A · 3P · 36 kA"], unit: "قطعة" },
+  { id: "demo-p4", name: "كشاف LED", details: ["150 وات"], unit: "عدد" },
+];
+
 const DEMO_FAULTS = [
   { site: "demo-a", cat: "c-poles", fault: "c-poles-f1", place: "عمود رقم ١٤", urgency: "low", status: "done", time: "01:20", note: "تم تغيير الكشاف بكشاف ١٥٠ وات واختبار التشغيل.", photos: 2 },
   { site: "demo-a", cat: "c-cable", fault: "c-cable-f3", place: "الكابل المغذي للأعمدة ٢٠ إلى ٢٨", urgency: "high", status: "open", time: "01:45", note: "", photos: 3,
     parts: [
-      { name: "كابل", details: "4×16 مم² نحاس XLPE", qty: "25", unit: "متر" },
-      { name: "وصلة كابل", details: "وصلة ضغط منخفض 4×16 مم²", qty: "2", unit: "عدد" },
+      { partId: "demo-p1", name: "كابل", details: "4×16 مم² نحاس XLPE", qty: "25", unit: "متر" },
+      { partId: "demo-p2", name: "وصلة كابل", details: "وصلة ضغط منخفض 4×16 مم²", qty: "2", unit: "عدد" },
     ] },
   { site: "demo-b", cat: "c-panel", fault: "c-panel-f3", breakerType: "MCCB", rating: "250", place: "", urgency: "mid", status: "parts", time: "02:30", note: "القاطع يفصل عند التحميل، مطلوب توفير قاطع بديل بنفس القدرة.", photos: 2,
-    parts: [{ name: "قاطع MCCB", details: "250 A · 3P · 36 kA", qty: "1", unit: "قطعة" }] },
+    parts: [{ partId: "demo-p3", name: "قاطع MCCB", details: "250 A · 3P · 36 kA", qty: "1", unit: "قطعة" }] },
   { site: "demo-b", cat: "c-panel", fault: "c-panel-f1", place: "لوحة فرعية ٢", urgency: "high", status: "done", time: "02:50", note: "", photos: 2 },
   { site: "demo-b", cat: "c-socket", fault: "c-socket-f1", place: "غرفة الأمن", urgency: "low", status: "done", time: "03:05", note: "", photos: 1 },
   { site: "demo-c", cat: "c-trans", fault: "c-trans-f1", place: "كابل التغذية الرئيسي للوحة", urgency: "high", status: "rep", time: "03:40", note: "تم إبلاغ مهندس المحطة، والمنطقة تعمل على التغذية البديلة.", photos: 3 },

@@ -394,7 +394,7 @@ function startForm(f) {
       breakerType: f.breakerType || "", rating: f.rating || "", place: f.place || "",
       urgency: f.urgency, status: f.status, time: f.time || nowTime(), note: f.note || "",
       photos: (f.photos || []).slice(), added: [], removed: [], dirty: false,
-      parts: (f.parts || []).map((p) => ({ name: p.name || "", details: p.details || "", qty: p.qty || "", unit: p.unit || "" })),
+      parts: (f.parts || []).map(formPart),
       showParts: false,
       snap: { siteName: f.siteName, catName: f.catName, faultName: f.faultName },
     };
@@ -429,58 +429,91 @@ function options(list, selected, placeholder, extra = "") {
 }
 
 // ---- spare parts in the form ----
+// The part name is picked from the saved list (settings.parts), like sites.
+// A row: {partId, name, details, qty, unit}; name is a copy, used if the part
+// is later deleted from the list.
 const MAX_PARTS = 20;
-const emptyPart = () => ({ name: "", details: "", qty: "", unit: "" });
-const partHasData = (p) => !!(String(p.name).trim() || String(p.details).trim() || String(p.qty).trim() || String(p.unit).trim());
+const KEEP = "__keep"; // select value for a part no longer in the list
+const emptyPart = () => ({ partId: "", name: "", details: "", qty: "", unit: "" });
+const partHasData = (p) => !!(String(p.name || "").trim() || String(p.details || "").trim() || String(p.qty || "").trim() || String(p.unit || "").trim());
 function partsVisible() {
   return form.status === "parts" || form.showParts || form.parts.some(partHasData);
 }
-function uniqList(list) {
-  const seen = new Set();
-  return list.filter((v) => v && !seen.has(v) && seen.add(v));
-}
+function partById(id) { return id ? settings.parts.find((x) => x.id === id) : null; }
+function partByName(name) { const n = String(name || "").trim(); return settings.parts.find((x) => x.name === n); }
 const dlOptions = (arr) => arr.map((v) => `<option value="${esc(v)}"></option>`).join("");
-function partNameOptions() {
-  return uniqList(settings.partMemory.map((p) => p.name));
-}
-// details/units typed before with this part name come first
-function partDetailOptions(name) {
-  const n = String(name).trim(), mem = settings.partMemory;
-  return uniqList([...mem.filter((p) => p.name === n).map((p) => p.details), ...mem.map((p) => p.details)]);
-}
-function partUnitOptions(name) {
-  const n = String(name).trim(), mem = settings.partMemory;
-  return uniqList([...mem.filter((p) => p.name === n).map((p) => p.unit), ...PART_UNITS, ...mem.map((p) => p.unit)]);
+// Row from a saved fault (or an older form): link it to the list by id, or by name.
+function formPart(p) {
+  const sp = partById(p.partId) || partByName(p.name);
+  return { partId: sp ? sp.id : "", name: sp ? sp.name : p.name || "", details: p.details || "", qty: p.qty || "", unit: p.unit || "" };
 }
 function partRowHtml(p, i) {
+  const sp = partById(p.partId);
+  const stale = !sp && p.name ? `<option value="${KEEP}" selected>${esc(p.name)}</option>` : "";
+  const pick = settings.parts.length || stale
+    ? `<select data-k="partId">${options(settings.parts, sp ? sp.id : "", "اختر القطعة", stale)}</select>`
+    : `<div class="parts-empty">لا توجد قطع غيار بعد. اضغط + إضافة قطعة جديدة</div>`;
+  const dets = sp ? sp.details : [];
   return `<div class="part-row" data-i="${i}">
     <div class="part-head"><span>القطعة ${arNum(i + 1)}</span>
       <button type="button" class="icon-btn danger" data-act="pdel" aria-label="حذف القطعة">${ic("trash")}</button></div>
-    <label class="field pf-name"><span>القطعة</span>
-      <input type="text" dir="auto" data-k="name" list="dlPN" maxlength="60" autocomplete="off" value="${esc(p.name)}" placeholder="مثال: كابل"></label>
+    <div class="field pf-name"><span>القطعة</span>${pick}
+      <button type="button" class="inline-link" data-act="pnew">${ic("plus")} إضافة قطعة جديدة</button></div>
     <label class="field"><span>التفاصيل <span class="opt">(اختياري)</span></span>
       <input type="text" dir="auto" data-k="details" list="dlPD${i}" maxlength="100" autocomplete="off" value="${esc(p.details)}" placeholder="مثال: 4×16 مم² نحاس XLPE"></label>
+    ${dets.length ? `<div class="det-chips">${dets.map((d) => `<button type="button" class="choice" data-det="${esc(d)}" aria-pressed="${d === p.details}"><span dir="auto">${esc(d)}</span></button>`).join("")}</div>` : ""}
+    <datalist id="dlPD${i}">${dlOptions(dets)}</datalist>
     <div class="row2">
       <label class="field"><span>الكمية <span class="opt">(اختياري)</span></span>
         <input type="text" dir="auto" data-k="qty" inputmode="decimal" maxlength="10" autocomplete="off" value="${esc(p.qty)}" placeholder="25"></label>
       <label class="field"><span>الوحدة</span>
-        <input type="text" dir="auto" data-k="unit" list="dlPU${i}" maxlength="20" autocomplete="off" value="${esc(p.unit)}" placeholder="متر"></label>
+        <input type="text" dir="auto" data-k="unit" list="dlPU" maxlength="20" autocomplete="off" value="${esc(p.unit)}" placeholder="متر"></label>
     </div>
-    <datalist id="dlPD${i}">${dlOptions(partDetailOptions(p.name))}</datalist>
-    <datalist id="dlPU${i}">${dlOptions(partUnitOptions(p.name))}</datalist>
   </div>`;
 }
+// Put a part into a row (and its last unit, if the row has none yet).
+function setRowPart(row, sp) {
+  row.partId = sp ? sp.id : "";
+  row.name = sp ? sp.name : "";
+  if (sp && sp.unit && !String(row.unit).trim()) row.unit = sp.unit;
+}
+// After saving a fault: remember details + last unit for each part used.
 function rememberParts(parts) {
-  if (!parts.length) return;
-  const key = (p) => p.name + "\u0001" + p.details + "\u0001" + p.unit;
-  const fresh = [];
-  const keys = new Set();
-  parts.forEach((p) => { const k = key(p); if (!keys.has(k)) { keys.add(k); fresh.push({ name: p.name, details: p.details, unit: p.unit }); } });
-  settings.partMemory = [...fresh, ...settings.partMemory.filter((p) => !keys.has(key(p)))].slice(0, PART_MEMORY_MAX);
-  saveSettings();
+  let changed = false;
+  parts.forEach((p) => {
+    const sp = partById(p.partId);
+    if (!sp) return;
+    if (p.details) { sp.details = [p.details, ...sp.details.filter((d) => d !== p.details)].slice(0, PART_DETAILS_MAX); changed = true; }
+    if (p.unit && sp.unit !== p.unit) { sp.unit = p.unit; changed = true; }
+  });
+  if (changed) saveSettings();
+}
+// "+ إضافة قطعة جديدة": type a name, it is added to the saved list. Returns the part.
+async function newPartDialog() {
+  let made = null;
+  await modal({
+    title: "إضافة قطعة جديدة",
+    html: `<label class="field"><span>اسم القطعة</span><input type="text" id="mPart" dir="auto" maxlength="60" placeholder="مثال: كابل"></label>
+      <div class="note-line">تُحفظ في قائمة قطع الغيار، وتجدها في الإعدادات.</div>`,
+    buttons: [{ label: "حفظ", value: true, cls: "primary" }, { label: "إلغاء", value: false }],
+    onOpen: (root) => setTimeout(() => $("#mPart", root).focus(), 50),
+    onClose: (val, root) => {
+      if (!val) return true;
+      const name = $("#mPart", root).value.trim();
+      if (!name) { $("#mPart", root).closest(".field").classList.add("err"); return false; }
+      made = partByName(name); // already in the list: just pick it
+      if (!made) {
+        made = { id: uid("p"), name, details: [], unit: "" };
+        settings.parts.push(made);
+        saveSettings();
+      }
+      return true;
+    },
+  });
+  return made;
 }
 function focusPart(i) {
-  const inp = $(`.part-row[data-i="${i}"] [data-k="name"]`);
+  const inp = $(`.part-row[data-i="${i}"] [data-k="partId"]`) || $(`.part-row[data-i="${i}"] [data-act="pnew"]`);
   if (!inp) return;
   inp.focus();
   inp.scrollIntoView({ block: "center" });
@@ -490,6 +523,7 @@ function renderForm() {
   const el = $("#scr-form");
   if (!form) { el.innerHTML = ""; return; }
   if (!Array.isArray(form.parts)) form.parts = []; // form restored from an older version
+  form.parts.forEach((p) => { if (p.partId === undefined) Object.assign(p, formPart(p)); });
   const showParts = partsVisible();
   if (showParts && !form.parts.length) form.parts.push(emptyPart());
   const site = siteById(form.siteId);
@@ -546,7 +580,7 @@ function renderForm() {
       <div class="lbl">${ic("gear")} قطع الغيار</div>
       <div id="fParts">${form.parts.map(partRowHtml).join("")}</div>
       ${form.parts.length < MAX_PARTS ? `<button type="button" class="btn block" id="fPartAdd">${ic("plus")} إضافة قطعة</button>` : ""}
-      <datalist id="dlPN">${dlOptions(partNameOptions())}</datalist>
+      <datalist id="dlPU">${dlOptions(PART_UNITS)}</datalist>
     </div>` : ""}
 
     <div class="card">
@@ -609,35 +643,42 @@ function renderForm() {
   const pw = $("#fParts");
   if (pw) {
     pw.addEventListener("input", (e) => {
-      const inp = e.target.closest("[data-k]");
+      const inp = e.target.closest("input[data-k]");
       if (!inp) return;
-      const i = +inp.closest(".part-row").dataset.i;
-      form.parts[i][inp.dataset.k] = inp.value;
+      const rowEl = inp.closest(".part-row");
+      const row = form.parts[+rowEl.dataset.i];
+      row[inp.dataset.k] = inp.value;
       form.dirty = true;
       persistEditing();
-      inp.closest(".field").classList.remove("err");
-      if (inp.dataset.k === "name") {
-        $(`#dlPD${i}`).innerHTML = dlOptions(partDetailOptions(inp.value));
-        $(`#dlPU${i}`).innerHTML = dlOptions(partUnitOptions(inp.value));
-      }
+      if (inp.dataset.k === "details") rowEl.querySelectorAll("[data-det]").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.det === inp.value.trim())));
     });
-    // a remembered part name fills in its usual unit, if the unit is still empty
+    // picking a part from the list: its saved details appear as choices, its last unit is filled in
     pw.addEventListener("change", (e) => {
-      const inp = e.target.closest('[data-k="name"]');
-      if (!inp) return;
-      const i = +inp.closest(".part-row").dataset.i;
-      const p = form.parts[i];
-      if (p.unit.trim()) return;
-      const m = settings.partMemory.find((x) => x.name === inp.value.trim() && x.unit);
-      if (!m) return;
-      p.unit = m.unit;
-      $(`.part-row[data-i="${i}"] [data-k="unit"]`).value = m.unit;
-      persistEditing();
+      const sel = e.target.closest('select[data-k="partId"]');
+      if (!sel || sel.value === KEEP) return;
+      setRowPart(form.parts[+sel.closest(".part-row").dataset.i], partById(sel.value));
+      form.dirty = true;
+      persistEditing(true);
+      renderForm();
     });
-    pw.addEventListener("click", (e) => {
-      const b = e.target.closest('[data-act="pdel"]');
+    pw.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-act], [data-det]");
       if (!b) return;
-      form.parts.splice(+b.closest(".part-row").dataset.i, 1);
+      const rowEl = b.closest(".part-row");
+      const i = +rowEl.dataset.i;
+      if (b.dataset.det !== undefined) { // tap a saved detail
+        const inp = rowEl.querySelector('[data-k="details"]');
+        inp.value = b.dataset.det;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      if (b.dataset.act === "pdel") {
+        form.parts.splice(i, 1);
+      } else if (b.dataset.act === "pnew") {
+        const sp = await newPartDialog();
+        if (!sp || !form) return;
+        setRowPart(form.parts[i], sp);
+      } else return;
       form.dirty = true;
       persistEditing(true);
       renderForm();
@@ -727,7 +768,7 @@ async function saveForm() {
   if (noName.length) {
     noName.forEach((i) => mark(`.part-row[data-i="${i}"] .pf-name`));
     focusPart(noName[0]);
-    toast("اكتب اسم القطعة، أو احذف السطر", 3500);
+    toast("اختر القطعة، أو احذف السطر", 3500);
     return;
   }
 
@@ -744,7 +785,10 @@ async function saveForm() {
     otherText: form.faultId === "other" ? form.otherText.trim() : "",
     isBreaker, breakerType: isBreaker ? form.breakerType : "", rating: isBreaker ? form.rating : "",
     place: form.place.trim(), urgency: form.urgency, status: form.status, time: form.time, note: form.note.trim(),
-    photos: form.photos.slice(), parts: cleanParts(form.parts), createdAt: old ? old.createdAt : Date.now(),
+    photos: form.photos.slice(), parts: cleanParts(form.parts.map((p) => {
+      const sp = partById(p.partId);
+      return sp ? { ...p, name: sp.name } : { ...p, partId: "" };
+    })), createdAt: old ? old.createdAt : Date.now(),
   };
   rememberParts(f.parts);
   if (old) draft.faults[draft.faults.indexOf(old)] = f;
@@ -816,9 +860,15 @@ function renderSettings() {
     </div>
 
     <div class="card">
-      <h2 class="sec-title">${ic("gear")} قطع الغيار المحفوظة</h2>
-      <div class="note-line">تُحفظ تلقائياً عند حفظ عطل فيه قطع غيار، وتظهر كاقتراحات أثناء الكتابة. احذف أي اسم لا تحتاجه.</div>
-      <div class="chiplist" id="sParts">${partNameOptions().map((n) => `<span class="chip"><span>${esc(n)}</span><button data-name="${esc(n)}" aria-label="حذف">${ic("close")}</button></span>`).join("") || `<span class="note-line">لا توجد قطع محفوظة بعد.</span>`}</div>
+      <h2 class="sec-title">${ic("gear")} قطع الغيار</h2>
+      <div id="sParts">${settings.parts.length ? settings.parts.map((p) => `
+        <div class="list-row" data-pid="${esc(p.id)}">
+          <div class="t"><b dir="auto">${esc(p.name)}</b>
+            <small>${p.details.length ? `تفاصيل محفوظة: ${arNum(p.details.length)}` : "لا توجد تفاصيل محفوظة"}${p.unit ? ` · الوحدة: ${esc(p.unit)}` : ""}</small></div>
+          <button class="icon-btn" data-act="edit" aria-label="تعديل">${ic("pen")}</button>
+          <button class="icon-btn danger" data-act="del" aria-label="حذف">${ic("trash")}</button>
+        </div>`).join("") : `<div class="note-line">لا توجد قطع غيار بعد.</div>`}</div>
+      <button class="btn block" id="sAddPart" style="margin-top:8px">${ic("plus")} إضافة قطعة</button>
     </div>
 
     <div class="card">
@@ -915,11 +965,18 @@ function renderSettings() {
     return /^\d+(\.\d+)?$/.test(n) ? n : "";
   });
 
-  $("#sParts").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-name]");
+  $("#sAddPart").addEventListener("click", async () => { if (await newPartDialog()) renderSettings(); });
+  $("#sParts").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-act]");
     if (!b) return;
-    settings.partMemory = settings.partMemory.filter((p) => p.name !== b.dataset.name);
-    saveSettings(); renderSettings();
+    const sp = partById(b.closest(".list-row").dataset.pid);
+    if (!sp) return;
+    if (b.dataset.act === "edit") { if (await editPart(sp)) renderSettings(); }
+    else if (await confirmBox("حذف القطعة", `حذف «${sp.name}» وتفاصيلها المحفوظة من القائمة؟ القطع المسجلة في تقرير اليوم تبقى في التقرير.`, "حذف", true)) {
+      settings.parts = settings.parts.filter((x) => x !== sp);
+      saveSettings();
+      renderSettings();
+    }
   });
 
   $("#sBackup").addEventListener("click", backup);
@@ -1010,6 +1067,55 @@ async function editFault(cat, f) {
   return v;
 }
 
+// Rename a saved part, set its usual unit, and manage its saved details.
+async function editPart(sp) {
+  let dets = sp.details.slice();
+  const detHtml = () => dets.length
+    ? dets.map((d, i) => `<span class="chip"><span dir="auto">${esc(d)}</span><button type="button" data-di="${i}" aria-label="حذف">${ic("close")}</button></span>`).join("")
+    : `<span class="note-line">لا توجد تفاصيل محفوظة.</span>`;
+  const v = await modal({
+    title: "تعديل القطعة",
+    html: `<label class="field"><span>اسم القطعة</span><input type="text" id="mPart" dir="auto" maxlength="60" value="${esc(sp.name)}"></label>
+      <label class="field"><span>الوحدة المعتادة <span class="opt">(اختياري)</span></span><input type="text" id="mUnit" dir="auto" list="dlMU" maxlength="20" value="${esc(sp.unit)}"></label>
+      <datalist id="dlMU">${dlOptions(PART_UNITS)}</datalist>
+      <div class="lbl">التفاصيل المحفوظة</div>
+      <div class="chiplist" id="mDets">${detHtml()}</div>
+      <div class="add-row"><input type="text" id="mDetIn" dir="auto" maxlength="100" placeholder="تفاصيل جديدة"><button type="button" class="btn" id="mDetAdd">${ic("plus")} إضافة</button></div>`,
+    buttons: [{ label: "حفظ", value: true, cls: "primary" }, { label: "إلغاء", value: false }],
+    onOpen: (root) => {
+      const redraw = () => ($("#mDets", root).innerHTML = detHtml());
+      $("#mDets", root).addEventListener("click", (e) => {
+        const b = e.target.closest("[data-di]");
+        if (!b) return;
+        dets.splice(+b.dataset.di, 1);
+        redraw();
+      });
+      const add = () => {
+        const d = $("#mDetIn", root).value.trim();
+        if (!d) return;
+        dets = [d, ...dets.filter((x) => x !== d)].slice(0, PART_DETAILS_MAX);
+        $("#mDetIn", root).value = "";
+        redraw();
+      };
+      $("#mDetAdd", root).addEventListener("click", add);
+      $("#mDetIn", root).addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+    },
+    onClose: (val, root) => {
+      if (!val) return true;
+      const name = $("#mPart", root).value.trim();
+      if (!name) { $("#mPart", root).closest(".field").classList.add("err"); return false; }
+      const dup = partByName(name);
+      if (dup && dup !== sp) { toast("هذه القطعة موجودة بالفعل في القائمة"); return false; }
+      sp.name = name;
+      sp.unit = $("#mUnit", root).value.trim();
+      sp.details = dets;
+      return true;
+    },
+  });
+  if (v) saveSettings();
+  return v;
+}
+
 const CAT_ICONS = ["panel", "plug", "bolt", "bulb", "lines", "breaker", "dot", "tag", "gear", "warn"];
 async function editCategory(c) {
   let icon = c ? c.icon : "tag";
@@ -1080,6 +1186,7 @@ async function loadDemo() {
     localStorage.setItem(DEMO_BACKUP_KEY, JSON.stringify(settings));
     await DB.clearPhotos();
     settings.sites = DEMO_SITES.map((s) => ({ ...s }));
+    settings.parts = DEMO_PARTS.map((p) => ({ ...p, details: p.details.slice() }));
     settings.demo = true;
     saveSettings();
     const faults = await buildDemoFaults(settings, (i, n) => showBusy(`جارٍ إنشاء الصور التجريبية ${arNum(i)} من ${arNum(n)}`, i / n));
@@ -1102,7 +1209,7 @@ async function clearDemo() {
   if (!ok) return;
   let prev = null;
   try { prev = JSON.parse(localStorage.getItem(DEMO_BACKUP_KEY)); } catch (e) { /* ignore */ }
-  settings = prev ? normalizeSettings(prev) : { ...settings, sites: settings.sites.filter((s) => !s.id.startsWith("demo-")) };
+  settings = prev ? normalizeSettings(prev) : { ...settings, sites: settings.sites.filter((s) => !s.id.startsWith("demo-")), parts: settings.parts.filter((p) => !p.id.startsWith("demo-")) };
   settings.demo = false;
   localStorage.removeItem(DEMO_BACKUP_KEY);
   saveSettings();

@@ -3,3 +3,6 @@
 // Shown in Settings, so you can check which version Ahmed has.
 // (Used by both the page and the service worker, sw.js.)
 const APP_VERSION = "1.1.0";
+// Re-publishing under the same version number? Raise this so phones still
+// get the update (it only changes the cache name, not the version shown).
+const APP_BUILD = 2;

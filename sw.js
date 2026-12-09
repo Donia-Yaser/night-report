@@ -6,7 +6,7 @@
 //   when he taps "تحديث" (no mixing of old and new files).
 // Only this site's own files are cached; nothing is sent anywhere.
 importScripts("js/version.js");
-const CACHE = "night-report-" + APP_VERSION;
+const CACHE = "night-report-" + APP_VERSION + "-b" + APP_BUILD;
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest",
   "js/version.js", "js/icons.js", "js/store.js", "js/photos.js", "js/pdf.js", "js/report.js", "js/demo.js", "js/app.js",

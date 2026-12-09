@@ -98,7 +98,13 @@ function buildModel(settings, draft) {
           num: f._num, catName: r.catName, catIcon: r.catIcon, title: r.title,
           urgency: f.urgency, status: f.status, time: f.time || "", note: f.note || "",
           photos: (f.photos || []).slice(), siteName: r.siteName,
-          parts: cleanParts(f.parts), // old drafts have no parts
+          // old drafts have no parts; names come from the saved list (renames apply)
+          parts: cleanParts(f.parts).map((p) => {
+            const list = settings.parts || [];
+            // rows from the first 1.1.0 build have no partId: match by name
+            const sp = p.partId ? list.find((x) => x.id === p.partId) : list.find((x) => x.name === p.name);
+            return sp ? { ...p, name: sp.name } : p;
+          }),
         };
       }),
     };
